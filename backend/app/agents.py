@@ -240,33 +240,62 @@ def analyse_slip(slip: dict) -> dict:
 
 
 def fallback_verdict(slip: dict) -> dict:
+    """The model's own verdict (no AI key): game by game, in plain words, naming each match."""
+    by_match = {m["match"]: m for m in slip.get("matches", [])}
     picks = []
     for p in slip["picks"]:
-        edge = p["edge_pct"]
+        edge, mp, ip = p["edge_pct"], p["model_prob_pct"], p["implied_prob_pct"]
         if edge >= 3:
-            v, c = "back", min(70, 50 + int(edge * 2))
+            v, c = "back", min(75, 50 + int(edge * 2))
+            value = "That is good value: the bookmaker is paying more than it should."
         elif edge >= 0:
             v, c = "lean", 45 + int(edge * 2)
+            value = "The price is about fair, with a little value."
         else:
             v, c = "avoid", max(15, 40 + int(edge * 2))
-        picks.append({
-            "pick_id": p["pick_id"], "verdict": v, "confidence": c,
-            "reasoning": (f"Model gives {p['model_prob_pct']:.1f}% against the bookmaker's {p['implied_prob_pct']:.1f}% "
-                          f"at {p['odds']:.2f} with {p['bookmaker']}, an edge of {edge:+.1f} points."),
-        })
-    edge = slip["combined"]["edge_pct"]
+            value = "The price is a bit short, so there is no value in it."
+        bits = [f"Our model gives {p['selection']} a {mp:.0f}% chance; the bookmaker's price suggests {ip:.0f}%. {value}"]
+        if p.get("recent_hit_rate_pct") is not None:
+            bits.append(f"It would have won {p['recent_hit_rate_pct']:.0f}% of the teams' recent games.")
+        m = by_match.get(p["match"], {})
+        backing = [r["rule"] for r in m.get("rules_backing", [])]
+        if backing:
+            bits.append(f"Your rule '{backing[0]}' backs this game.")
+        flags = (m.get("team_news") or {}).get("flags") or []
+        if flags:
+            bits.append(f"Team news: {flags[0]}")
+        picks.append({"pick_id": p["pick_id"], "verdict": v, "confidence": c, "reasoning": " ".join(bits)})
+
+    comb = slip["combined"]
+    edge, n = comb["edge_pct"], len(picks)
     overall = "back" if edge >= 3 and all(x["verdict"] != "avoid" for x in picks) else ("lean" if edge >= 0 else "avoid")
+    headline = {"back": "Good value: worth backing",
+                "lean": "Fair price: a small stake at most",
+                "avoid": "Poor value: the price is too short"}[overall]
+    one_in = round(100 / comb["model_prob_pct"]) if comb["model_prob_pct"] > 0 else None
+    summary = (f"This is a {n}-game slip, so every pick has to win. " if n > 1 else "") + \
+        f"Our model gives it a {comb['model_prob_pct']:.0f}% chance" + \
+        (f" (about 1 in {one_in})" if one_in and one_in > 1 else "") + \
+        f", and the price suggests {comb['implied_prob_pct']:.0f}%."
+    if n > 1:
+        ranked = sorted(slip["picks"], key=lambda p: p["model_prob_pct"] + p["edge_pct"])
+        weak, strong = ranked[0], ranked[-1]
+        summary += (f" Strongest pick: {strong['selection']} in {strong['match']}."
+                    f" Weakest: {weak['selection']} in {weak['match']}.")
+        weak_v = next(x for x in picks if x["pick_id"] == weak["pick_id"])
+        if weak_v["verdict"] == "avoid":
+            summary += " Think about dropping that one."
     risks = []
-    if slip["combined"].get("same_match_picks"):
-        risks.append("Some picks are from the same match, so they are correlated and the combined probability is approximate.")
-    if len(picks) >= 4:
-        risks.append("Long accumulators compound the bookmaker's margin on every leg.")
-    risks.append("Rule-based verdict: add an Anthropic API key for the full AI analysis.")
+    shaky = [p for p in slip["picks"] if p["model_prob_pct"] < 50]
+    if shaky:
+        risks.append("Close to a coin flip: " + ", ".join(f"{p['selection']} ({p['match']})" for p in shaky) + ".")
+    if comb.get("same_match_picks"):
+        risks.append("Some picks are from the same match, so they win or lose together more often than separate games.")
+    if n >= 4:
+        risks.append("The more games you add, the more the bookmaker's cut stacks up against you.")
     return {
         "overall_verdict": overall,
-        "overall_confidence": int(sum(x["confidence"] for x in picks) / max(len(picks), 1)),
-        "headline": f"Combined edge {edge:+.1f} points at {slip['combined']['odds']:.2f}",
-        "summary": (f"The slip pays {slip['combined']['odds']:.2f}, which implies {slip['combined']['implied_prob_pct']:.1f}%. "
-                    f"The model puts it at {slip['combined']['model_prob_pct']:.1f}%."),
-        "picks": picks, "risks": risks,
+        "overall_confidence": int(sum(x["confidence"] for x in picks) / max(n, 1)),
+        "headline": headline, "summary": summary, "picks": picks, "risks": risks,
     }
+

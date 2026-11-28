@@ -45,7 +45,7 @@ export default function Home() {
           selection: l.selection, label: l.label, market_name: l.market_name, match: l.match, bookmaker: null,
         })),
       );
-      router.push('/slips');
+      router.push({ pathname: '/slips', params: { built: String(Date.now()) } });
     } catch (e: any) {
       setErr(e?.message ?? 'Could not build a slip');
     } finally {

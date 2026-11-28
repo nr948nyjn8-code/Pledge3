@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useOddsFormat } from '@/lib/oddsFormat';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -6,11 +6,15 @@ import { RuleChips } from '@/components/rules';
 import { Button, Card, H, HitBars, Pill, Sub } from '@/components/ui';
 import { api, PricedLeg, PricedSlip, Verdict } from '@/lib/api';
 import { SlipLeg, toLegIn, useSlip } from '@/lib/slip';
-import { C, edgeColour, odds, pct, probColour, VERDICT_COLOUR } from '@/lib/theme';
+import { C, edgeColour, kickoff, odds, pct, probColour, VERDICT_COLOUR } from '@/lib/theme';
 
 export default function Slips() {
   useOddsFormat();
   const slip = useSlip();
+  // Home's Build slip opens this tab with ?built=<time>: show which games it picked.
+  const { built } = useLocalSearchParams<{ built?: string }>();
+  const [showBuilt, setShowBuilt] = useState(false);
+  useEffect(() => { if (built) setShowBuilt(true); }, [built]);
   const [priced, setPriced] = useState<PricedSlip | null>(null);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,6 +79,7 @@ export default function Slips() {
         </Card>
       ) : (
         <>
+          {showBuilt && <BuiltCard legs={slip.legs} priced={priced} onClose={() => setShowBuilt(false)} />}
           <H right={<Pressable onPress={slip.clear}><Text style={st.clear}>Clear</Text></Pressable>}>
             {slip.legs.length === 1 ? 'Single' : `${slip.legs.length}-leg slip`}
           </H>
@@ -125,7 +130,7 @@ export default function Slips() {
             {error && <Text style={st.error}>{error}</Text>}
           </Card>
 
-          {verdict && <VerdictCard v={verdict} />}
+          {verdict && <VerdictCard v={verdict} legs={slip.legs} priced={priced} />}
         </>
       )}
 
@@ -162,8 +167,9 @@ function LegCard({ leg, priced, verdict }: { leg: SlipLeg; priced?: PricedLeg; v
     <Card style={{ padding: 14, gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
         <View style={{ flex: 1 }}>
+          <Text style={st.legMatch}>{leg.match}{priced?.date ? `  ·  ${kickoff(priced.date)}` : ''}</Text>
           <Text style={st.legLabel}>{leg.label}</Text>
-          <Text style={st.legMeta}>{leg.market_name} · {leg.match}</Text>
+          <Text style={st.legMeta}>{leg.market_name}</Text>
         </View>
         <Text style={st.legOdds}>{odds(priced?.odds)}</Text>
       </View>
@@ -296,35 +302,103 @@ function Summary({ p }: { p: PricedSlip }) {
   );
 }
 
-function VerdictCard({ v }: { v: Verdict }) {
+const VERDICT_WORD: Record<string, string> = { back: 'BACK IT', lean: 'MAYBE', avoid: 'AVOID' };
+
+function pickFor(legs: SlipLeg[], priced: PricedSlip | null, i: number) {
+  const l = legs[i];
+  const p = priced?.legs.find((x) => x.fixture_id === l?.fixture_id && x.market === l?.market && x.selection === l?.selection);
+  return { l, p };
+}
+
+/** After Build slip: a plain list of the games it chose. */
+function BuiltCard({ legs, priced, onClose }: { legs: SlipLeg[]; priced: PricedSlip | null; onClose: () => void }) {
+  useOddsFormat();
+  return (
+    <Card style={{ borderColor: C.accentLine, borderWidth: 1.5, backgroundColor: C.accentSoft }}>
+      <Text style={st.builtTitle}>Built for you: {legs.length} {legs.length === 1 ? 'game' : 'games'}</Text>
+      {legs.map((l, i) => {
+        const p = pickFor(legs, priced, i).p;
+        return (
+          <View key={l.key} style={st.builtRow}>
+            <Text style={st.builtNum}>{i + 1}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={st.builtMatch}>{l.match}</Text>
+              <Text style={st.builtPick}>
+                {l.label}{p ? `  @ ${odds(p.odds)}` : ''}{p?.date ? `  ·  ${kickoff(p.date)}` : ''}
+              </Text>
+            </View>
+          </View>
+        );
+      })}
+      {priced && (
+        <Text style={st.builtTotal}>
+          All {legs.length} must win. Total odds {odds(priced.combined.odds)}, so £10 returns £{(10 * priced.combined.odds).toFixed(2)}.
+        </Text>
+      )}
+      <Pressable onPress={onClose}><Text style={[st.link, { marginTop: 10 }]}>Got it</Text></Pressable>
+    </Card>
+  );
+}
+
+function VerdictCard({ v, legs, priced }: { v: Verdict; legs: SlipLeg[]; priced: PricedSlip | null }) {
+  useOddsFormat();
   const col = VERDICT_COLOUR[v.overall_verdict];
   return (
     <Card style={{ borderColor: col, borderWidth: 1.5 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <View style={[st.verdictPill, { backgroundColor: col }]}><Text style={st.verdictPillText}>{v.overall_verdict.toUpperCase()}</Text></View>
-        <Pill text={v.source === 'claude' ? 'Claude analysis' : 'Rule-based'} colour={v.source === 'claude' ? C.green : C.sub} soft={v.source === 'claude' ? C.greenSoft : C.card2} />
+        <View style={[st.verdictPill, { backgroundColor: col }]}><Text style={st.verdictPillText}>{VERDICT_WORD[v.overall_verdict]}</Text></View>
+        <Pill text={v.source === 'claude' ? 'Claude analysis' : 'Model analysis'} colour={v.source === 'claude' ? C.green : C.sub} soft={v.source === 'claude' ? C.greenSoft : C.card2} />
       </View>
       <Text style={st.headline}>{v.headline}</Text>
       <View style={st.meter}><View style={[st.meterFill, { width: `${Math.min(100, v.overall_confidence)}%`, backgroundColor: col }]} /></View>
       <Sub style={{ marginBottom: 10 }}>Confidence {v.overall_confidence}%</Sub>
       <Text style={st.body}>{v.summary}</Text>
+
+      <Text style={[st.riskTitle, { marginTop: 14 }]}>Game by game</Text>
+      {legs.map((l, i) => {
+        const pv = v.picks.find((x) => x.pick_id === String(i + 1));
+        const p = pickFor(legs, priced, i).p;
+        const c = pv ? VERDICT_COLOUR[pv.verdict] : C.sub;
+        return (
+          <View key={l.key} style={[st.gbg, { borderLeftColor: c }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+              <Text style={st.gbgMatch}>{i + 1}. {l.match}</Text>
+              {pv && <Text style={[st.gbgVerdict, { color: c }]}>{VERDICT_WORD[pv.verdict]}</Text>}
+            </View>
+            <Text style={st.gbgPick}>{l.label}{p ? `  @ ${odds(p.odds)}` : ''}</Text>
+            {pv && <Text style={st.body}>{pv.reasoning}</Text>}
+          </View>
+        );
+      })}
+
       {v.risks.length > 0 && (
         <View style={{ marginTop: 12 }}>
-          <Text style={st.riskTitle}>Risks</Text>
+          <Text style={st.riskTitle}>Things to watch</Text>
           {v.risks.map((x) => <Text key={x} style={st.body}>• {x}</Text>)}
         </View>
       )}
-      {v.error && <Sub style={{ marginTop: 8 }}>AI unavailable ({v.error}), showing rule-based verdict.</Sub>}
+      {v.error && <Sub style={{ marginTop: 8 }}>AI unavailable right now, so this is the model's own analysis.</Sub>}
     </Card>
   );
 }
 
 const st = StyleSheet.create({
+  builtTitle: { color: C.accent, fontSize: 18, fontWeight: '900', marginBottom: 6 },
+  builtRow: { flexDirection: 'row', gap: 10, paddingVertical: 7, alignItems: 'flex-start' },
+  builtNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: C.accent, color: C.bg, textAlign: 'center', lineHeight: 24, fontWeight: '900', overflow: 'hidden' },
+  builtMatch: { color: C.ink, fontSize: 15, fontWeight: '800' },
+  builtPick: { color: C.sub, fontSize: 14, marginTop: 1 },
+  builtTotal: { color: C.ink, fontSize: 14, marginTop: 8, lineHeight: 20 },
+  gbg: { borderLeftWidth: 3, paddingLeft: 10, paddingVertical: 4, marginTop: 10, gap: 3 },
+  gbgMatch: { color: C.ink, fontSize: 15, fontWeight: '800', flex: 1 },
+  gbgVerdict: { fontSize: 12, fontWeight: '900', letterSpacing: 0.8 },
+  gbgPick: { color: C.accent, fontSize: 14, fontWeight: '700' },
   live: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7 },
   liveText: { color: C.ink, fontSize: 12.5, fontWeight: '800' },
   emptyTitle: { fontSize: 20, fontWeight: '800', color: C.ink, marginBottom: 8 },
   clear: { color: C.red, fontWeight: '700' },
-  legLabel: { fontSize: 16, fontWeight: '800', color: C.ink },
+  legMatch: { fontSize: 13, fontWeight: '800', color: C.accent, marginBottom: 3, letterSpacing: 0.2 },
+  legLabel: { fontSize: 17, fontWeight: '800', color: C.ink },
   legMeta: { fontSize: 12.5, color: C.sub, marginTop: 2 },
   legOdds: { fontSize: 20, fontWeight: '800', color: C.ink },
   legActions: { flexDirection: 'row', justifyContent: 'space-between' },
