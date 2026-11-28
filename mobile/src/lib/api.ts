@@ -271,7 +271,7 @@ export type PricedSlip = {
   verdict?: Verdict;
 };
 
-export type CardQuery = { fixtures?: string[]; groups?: string[]; min_prob?: number; sort?: string; days?: number; rules?: boolean; drop?: string[] };
+export type CardQuery = { fixtures?: string[]; groups?: string[]; min_prob?: number; sort?: string; days?: number; rules?: boolean; drop?: string[]; tiers?: string[] };
 
 export type PlanPick = {
   fixture: FixtureMeta; market: string; selection: string; label: string; market_name: string; model_prob: number;
@@ -299,6 +299,7 @@ export const api = {
     p.set('days', String(q.days ?? 10));
     if (q.rules) p.set('rules', 'true');
     if (q.drop?.length) p.set('drop', q.drop.join(','));
+    if (q.tiers?.length) p.set('tiers', q.tiers.join(','));
     return req<{ groups: string[]; cards: BetCardData[] }>(`/api/cards?${p}`);
   },
   live: () => req<LiveList>('/api/live'),
@@ -312,6 +313,6 @@ export const api = {
   rules: () => req<RulesPage>('/api/rules'),
   plan: (q: { days?: number; drop?: string[]; number_one?: string[] } = {}) =>
     req<WeekPlan>(`/api/plan?days=${q.days ?? 7}&drop=${encodeURIComponent((q.drop ?? []).join(','))}&number_one=${encodeURIComponent((q.number_one ?? []).join(','))}`),
-  auto: (body: { target_odds: number; legs: number; fixtures?: string[]; groups?: string[]; min_prob?: number; rules_only?: boolean; drop_families?: string[] }) =>
+  auto: (body: { target_odds: number; legs: number; fixtures?: string[]; groups?: string[]; min_prob?: number; rules_only?: boolean; tiers?: string[]; drop_families?: string[] }) =>
     req<PricedSlip>('/api/slip/auto', { method: 'POST', body: JSON.stringify(body) }),
 };

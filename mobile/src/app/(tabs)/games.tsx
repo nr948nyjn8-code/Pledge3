@@ -30,7 +30,10 @@ export default function Games() {
   const [minProb, setMinProb] = useState(0.55);
   const [sort, setSort] = useState('chance');
   const [favOnly, setFavOnly] = useState(false);
-  const [rulesOnly, setRulesOnly] = useState(false);
+  // null = all bets; 'all' = anything my rules back; 'banker' / 'star' = just those
+  const [ruleFilter, setRuleFilter] = useState<null | 'all' | 'banker' | 'star'>(null);
+  const rulesOnly = ruleFilter !== null;
+  const pickRule = (f: 'all' | 'banker' | 'star') => { setRuleFilter(ruleFilter === f ? null : f); if (ruleFilter !== f) setMinProb(0); };
   const [panel, setPanel] = useState<Panel>(null);
   const [plan] = usePlan();
 
@@ -38,11 +41,11 @@ export default function Games() {
   useEffect(() => {
     if (params.fixture) { setFixtures([params.fixture]); setMinProb(0); setSort('kickoff'); }
     if (params.group) setGroups([params.group]);
-    if (params.rules) { setRulesOnly(true); setMinProb(0); }
+    if (params.rules) { setRuleFilter('all'); setMinProb(0); }
   }, [params.fixture, params.group, params.rules]);
 
   const fx = useApi(() => api.fixtures(10));
-  const q = useApi(() => api.cards({ fixtures, groups, min_prob: minProb, sort, rules: rulesOnly, drop: droppedFamilies(plan) }), [fixtures.join(), groups.join(), minProb, sort, rulesOnly, plan.dropped.join()]);
+  const q = useApi(() => api.cards({ fixtures, groups, min_prob: minProb, sort, rules: ruleFilter === 'all', tiers: ruleFilter === 'banker' || ruleFilter === 'star' ? [ruleFilter] : [], drop: droppedFamilies(plan) }), [fixtures.join(), groups.join(), minProb, sort, ruleFilter, plan.dropped.join()]);
 
   const cards = useMemo(
     () => (q.data?.cards ?? []).filter((c) => !favOnly || slip.favourites.includes(c.id)),
@@ -55,11 +58,13 @@ export default function Games() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.filters} style={{ flexGrow: 0 }}>
+        <Chip label="Bankers" active={ruleFilter === 'banker'} onPress={() => pickRule('banker')} />
+        <Chip label="★ picks" active={ruleFilter === 'star'} onPress={() => pickRule('star')} />
+        <Chip label="All my rules" active={ruleFilter === 'all'} onPress={() => pickRule('all')} />
         <Chip label={`Games${fixtures.length ? ` (${fixtures.length})` : ''} ▾`} active={panel === 'games' || fixtures.length > 0} onPress={() => open('games')} />
         <Chip label={`Markets${groups.length ? ` (${groups.length})` : ''} ▾`} active={panel === 'markets' || groups.length > 0} onPress={() => open('markets')} />
         <Chip label={`${minProb ? `${Math.round(minProb * 100)}%+` : 'Any %'} ▾`} accent={minProb > 0} onPress={() => open('chance')} />
         <Chip label={`${SORTS.find((s) => s.key === sort)?.label} ▾`} active={panel === 'sort'} onPress={() => open('sort')} />
-        <Chip label="★ My rules" active={rulesOnly} onPress={() => setRulesOnly(!rulesOnly)} />
         <Chip label={favOnly ? '♥' : '♡'} active={favOnly} onPress={() => setFavOnly(!favOnly)} />
       </ScrollView>
 
@@ -109,10 +114,10 @@ export default function Games() {
       ) : (
         <FlatList
           data={cards}
-          keyExtractor={(c) => c.id}
+          keyExtractor={(c) => `${c.id}|${c.default}`}
           contentContainerStyle={{ padding: 12, gap: 12, paddingBottom: 40 }}
           renderItem={({ item }) => <BetCard card={item} />}
-          ListEmptyComponent={<Sub style={{ textAlign: 'center', marginTop: 40 }}>{rulesOnly ? 'None of your rules fire on these games. Try a lower chance or more games.' : 'No bets match these filters. Try a lower chance or more markets.'}</Sub>}
+          ListEmptyComponent={<Sub style={{ textAlign: 'center', marginTop: 40 }}>{ruleFilter === 'banker' ? 'No bankers on these games yet. Bankers are under 4.5 in both-need-it games and Rule 4.' : ruleFilter === 'star' ? 'No ★ games right now.' : rulesOnly ? 'None of your rules fire on these games. Try a lower chance or more games.' : 'No bets match these filters. Try a lower chance or more markets.'}</Sub>}
           initialNumToRender={6}
         />
       )}

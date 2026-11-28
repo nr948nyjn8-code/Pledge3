@@ -598,7 +598,7 @@ def odds_view(core: dict) -> dict:
 # ---------------------------------------------------------------- bet-card feed
 @app.get("/api/cards")
 def cards(fixtures: str = "", groups: str = "", min_prob: float = 0.0, sort: str = "chance", days: int = 10,
-          limit: int = 200, rules: bool = False, drop: str = ""):
+          limit: int = 200, rules: bool = False, drop: str = "", tiers: str = ""):
     """Bet cards across upcoming fixtures, like a parlay-builder feed.
 
     Each card holds every option and line so the app can switch them without a
@@ -607,6 +607,9 @@ def cards(fixtures: str = "", groups: str = "", min_prob: float = 0.0, sort: str
     want_f = set(filter(None, fixtures.split(",")))
     want_g = set(filter(None, groups.split(",")))
     dropped = set(filter(None, drop.split(",")))
+    want_t = set(filter(None, tiers.split(",")))   # e.g. "banker" or "star": only cards a rule of that kind backs
+    if want_t:
+        rules = True
     out = []
     for f in upcoming(days):
         if want_f and f["id"] not in want_f:
@@ -626,10 +629,12 @@ def cards(fixtures: str = "", groups: str = "", min_prob: float = 0.0, sort: str
             # (prices under 1.30 are kept selectable but never shown first: they add almost nothing to a slip)
             eligible = [k for k, v in sels.items()
                         if v["model_prob"] >= min_prob and v.get("best") and v["best"]["price"] >= 1.30]
-            if min_prob and not eligible:
+            if min_prob and not eligible and not want_t:
                 continue
             pool = eligible or list(sels)
-            backed = [k for k, v in sels.items() if any(not r["against"] and r["id"] != "rule_safe_under" for r in v["rules"])]
+            backed = [k for k, v in sels.items()
+                      if any(not r["against"] and r["id"] != "rule_safe_under" and (not want_t or r["tier"] in want_t)
+                             for r in v["rules"])]
             if rules and not backed:
                 continue
             if backed and (rules or sort == "rules"):
@@ -1093,6 +1098,7 @@ class AutoReq(BaseModel):
     groups: list[str] = []
     min_prob: float = 0.0
     rules_only: bool = False
+    tiers: list[str] = []           # only legs a rule of these kinds backs, e.g. ["banker"]
     drop_families: list[str] = []   # markets Andre has dropped (from My plan)
 
 
@@ -1117,7 +1123,8 @@ def slip_auto(req: AutoReq):
                 mk = fam["market"](line)
                 for opt in fam["options"]:
                     best = core["odds"]["best"].get(mk, {}).get(opt)
-                    if not best or best["price"] < 1.15:
+                    # bankers are often short prices, so let them through when asked for
+                    if not best or best["price"] < (1.01 if req.tiers else 1.15):
                         continue
                     p = core["probs"][mk][opt]
                     if p < req.min_prob:
@@ -1129,13 +1136,17 @@ def slip_auto(req: AutoReq):
                                    for t in tags if t["id"] != "rule_safe_under"] or [0])
                     if req.rules_only and not support:
                         continue
+                    if req.tiers and not any(t["tier"] in req.tiers and t["id"] != "rule_safe_under" for t in tags):
+                        continue
                     edge = 100 * (p - 1 / best["price"])
                     fit = abs(math.log(best["price"]) - math.log(per_leg))
                     cands.append((edge * 0.6 + p * 4 - fit * 10 + support * 1.5, mk, opt, best))
         if cands:
             best_per_fixture.append((f, cands))
     if not best_per_fixture:
-        raise HTTPException(404, "No legs match those filters" + (" (no rules fire on the upcoming games)" if req.rules_only else ""))
+        raise HTTPException(404, "No legs match those filters" + (
+            " (no bankers on the upcoming games)" if req.tiers == ["banker"] else
+            " (no rules fire on the upcoming games)" if req.rules_only or req.tiers else ""))
     # greedy pick, best fixtures first, nudging away from repeating the same market type
     best_per_fixture.sort(key=lambda x: -max(c[0] for c in x[1]))
     used: dict[str, int] = {}

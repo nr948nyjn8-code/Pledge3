@@ -20,6 +20,19 @@ const GROUPS = [
   { key: 'Defence', label: 'Clean sheets' },
 ];
 
+const KINDS: { key: 'value' | 'banker' | 'rules' | 'safe'; label: string; hint: string }[] = [
+  { key: 'value', label: 'Best value', hint: 'The bets our model rates best for the price.' },
+  { key: 'banker', label: 'Bankers', hint: 'Only your bankers: under 4.5 in both-need-it games, and Rule 4.' },
+  { key: 'rules', label: 'My rules', hint: 'Only bets one of your rules backs.' },
+  { key: 'safe', label: 'Safe', hint: 'Only bets the model gives a 70% or better chance.' },
+];
+const MARKETS = [
+  { key: 'Result', label: 'Result' },
+  { key: 'Goals', label: 'Goals' },
+  { key: 'Team goals', label: 'Team goals' },
+  { key: 'Defence', label: 'Clean sheets' },
+];
+
 export default function Home() {
   useOddsFormat();
   useEffect(() => { syncDiary().catch(() => {}); }, []); // log this week's suggestions, settle finished ones
@@ -30,7 +43,9 @@ export default function Home() {
   const [legs, setLegs] = useState(3);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [rulesOnly, setRulesOnly] = useState(false);
+  // Auto-build options
+  const [kind, setKind] = useState<'value' | 'banker' | 'rules' | 'safe'>('value');
+  const [groups, setGroups] = useState<string[]>([]);
   const rules = useApi(() => api.rules());
   const [plan] = usePlan();
 
@@ -38,7 +53,10 @@ export default function Home() {
     setBusy(true);
     setErr(null);
     try {
-      const r = await api.auto({ target_odds: target, legs, rules_only: rulesOnly, drop_families: droppedFamilies(plan) });
+      const r = await api.auto({
+        target_odds: target, legs, groups, drop_families: droppedFamilies(plan),
+        rules_only: kind === 'rules', tiers: kind === 'banker' ? ['banker'] : [], min_prob: kind === 'safe' ? 0.7 : 0,
+      });
       slip.addMany(
         r.legs.map((l) => ({
           key: legKey(l.fixture_id, l.market, l.selection), fixture_id: l.fixture_id, market: l.market,
@@ -96,16 +114,30 @@ export default function Home() {
             <RoundBtn label="−" size={48} disabled={legs <= 1} onPress={() => setLegs(legs - 1)} />
             <RoundBtn label="+" size={48} disabled={legs >= 8} onPress={() => setLegs(legs + 1)} />
           </View>
-          <Pressable onPress={() => setRulesOnly(!rulesOnly)} style={st.toggleRow}>
-            <View style={[st.box, rulesOnly && { backgroundColor: C.accent, borderColor: C.accent }]}>
-              {rulesOnly && <Text style={{ color: C.bg, fontWeight: '900', fontSize: 12 }}>✓</Text>}
-            </View>
-            <Text style={st.toggleText}>Only legs my rules back</Text>
-          </Pressable>
+          <Text style={st.optLabel}>What kind of slip?</Text>
+          <View style={st.optRow}>
+            {KINDS.map((k) => (
+              <Pressable key={k.key} onPress={() => setKind(k.key)} style={[st.opt, kind === k.key && st.optOn]}>
+                <Text style={[st.optText, kind === k.key && st.optTextOn]}>{k.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={st.optHint}>{KINDS.find((k) => k.key === kind)?.hint}</Text>
+          <Text style={st.optLabel}>Which bets? <Text style={st.optHint}>(none ticked = all)</Text></Text>
+          <View style={st.optRow}>
+            {MARKETS.map((m) => {
+              const on = groups.includes(m.key);
+              return (
+                <Pressable key={m.key} onPress={() => setGroups(on ? groups.filter((g) => g !== m.key) : [...groups, m.key])} style={[st.opt, on && st.optOn]}>
+                  <Text style={[st.optText, on && st.optTextOn]}>{m.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
           {err && <Text style={st.err}>{err}</Text>}
           <Sub style={{ textAlign: 'center', marginTop: 10 }}>
-            Picks one leg per match, priced near {odds(target ** (1 / legs))} each, favouring the model's best value and
-            your rules. Coin flips and anything a rule says to leave off stay out.
+            One bet per game, each priced near {odds(target ** (1 / legs))}. Coin flips and anything a rule says to leave off stay out.
+            {kind === 'banker' ? ' Bankers are short prices, so the total may come in under your target.' : ''}
           </Sub>
         </View>
 
@@ -202,6 +234,13 @@ function RulesThisWeek({ data }: { data: RulesPage }) {
 }
 
 const st = StyleSheet.create({
+  optLabel: { color: C.ink, fontWeight: '800', fontSize: 15, marginTop: 14, marginBottom: 6 },
+  optRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  opt: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.card2 },
+  optOn: { backgroundColor: C.accent, borderColor: C.accent },
+  optText: { color: C.ink, fontWeight: '700', fontSize: 14 },
+  optTextOn: { color: C.bg },
+  optHint: { color: C.sub, fontSize: 13, fontWeight: '500', marginTop: 6 },
   howCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.accentSoft, borderColor: C.accentLine, borderWidth: 1, borderRadius: 16, padding: 14 },
   howIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.accent, color: C.bg, textAlign: 'center', lineHeight: 32, fontWeight: '900', fontSize: 18, overflow: 'hidden' },
   howTitle: { color: C.ink, fontWeight: '800', fontSize: 16 },

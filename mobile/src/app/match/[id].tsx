@@ -241,7 +241,7 @@ function Bets({ id }: { id: string }) {
   if (q.error || !q.data) return <ErrorView error={q.error ?? 'No data'} onRetry={q.reload} />;
   return (
     <>
-      {q.data.cards.map((c) => <BetCard key={c.id} card={c} showFixture={false} />)}
+      {q.data.cards.map((c) => <BetCard key={`${c.id}|${c.default}`} card={c} showFixture={false} />)}
       <Card>
         <H>Player bets</H>
         <Sub>Goalscorer, shots and cards markets need a player-stats feed (API-Football or Sportmonks), planned next.</Sub>
