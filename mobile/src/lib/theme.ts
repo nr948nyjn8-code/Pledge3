@@ -2,23 +2,24 @@ import { Platform } from 'react-native';
 import { getCurrentFormat, toFraction } from './oddsFmt';
 
 export const C = {
-  bg: '#07090B',
-  card: '#111417',
-  card2: '#181C20',
-  line: '#22272D',
-  ink: '#F3F5F7',
-  sub: '#98A2AD',
-  faint: '#5C6670',
-  accent: '#3DDBB4',
-  accentSoft: '#0E2A24',
-  accentLine: '#1F5E50',
-  green: '#3DDB8A',
-  greenSoft: '#0F2A1C',
-  red: '#F2605C',
-  redSoft: '#2D1312',
-  amber: '#F6C453',
-  amberSoft: '#2C240F',
-  blue: '#6AA8FF',
+  // Midnight navy with a warm gold accent: easy on the eyes, feels premium, gold draws the tap.
+  bg: '#0A0F1E',
+  card: '#131A2C',
+  card2: '#1A2338',
+  line: '#26304A',
+  ink: '#F5F7FB',
+  sub: '#A3ADC2',
+  faint: '#66708A',
+  accent: '#FFC24B',
+  accentSoft: '#2E2610',
+  accentLine: '#6E5622',
+  green: '#34D399',
+  greenSoft: '#0E2A22',
+  red: '#F87171',
+  redSoft: '#2E1518',
+  amber: '#FB923C',
+  amberSoft: '#2E1D10',
+  blue: '#7AA2FF',
 };
 
 export const font = Platform.select({ web: 'Inter, system-ui, -apple-system, Segoe UI, sans-serif', default: undefined });

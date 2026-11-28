@@ -70,6 +70,14 @@ export default function Home() {
             </View>
           )}
         </View>
+        <Pressable style={st.howCard} onPress={() => router.push('/how')}>
+          <Text style={st.howIcon}>?</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={st.howTitle}>New here? See how it works</Text>
+            <Text style={st.howSub}>One minute, plain English</Text>
+          </View>
+          <Text style={st.howArrow}>→</Text>
+        </Pressable>
         <OddsToggle />
 
         <View style={st.panel}>
@@ -183,6 +191,11 @@ function RulesThisWeek({ data }: { data: RulesPage }) {
 }
 
 const st = StyleSheet.create({
+  howCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.accentSoft, borderColor: C.accentLine, borderWidth: 1, borderRadius: 16, padding: 14 },
+  howIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.accent, color: C.bg, textAlign: 'center', lineHeight: 32, fontWeight: '900', fontSize: 18, overflow: 'hidden' },
+  howTitle: { color: C.ink, fontWeight: '800', fontSize: 16 },
+  howSub: { color: C.sub, fontSize: 13, marginTop: 2 },
+  howArrow: { color: C.accent, fontSize: 22, fontWeight: '800' },
   toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, alignSelf: 'center' },
   box: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   toggleText: { color: C.ink, fontWeight: '700' },

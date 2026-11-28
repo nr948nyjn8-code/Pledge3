@@ -52,10 +52,10 @@ export function OddsSlider({ value, onChange }: { value: number; onChange: (v: n
 
 const st = StyleSheet.create({
   wrap: { height: 44, justifyContent: 'center', marginHorizontal: 18 },
-  track: { height: 10, borderRadius: 5, backgroundColor: '#1B2A3A' },
+  track: { height: 10, borderRadius: 5, backgroundColor: C.card2 },
   fill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 5, backgroundColor: C.accent },
-  tick: { position: 'absolute', top: 3, width: 2, height: 4, marginLeft: -1, backgroundColor: '#5A6B7E', borderRadius: 1 },
-  knob: { position: 'absolute', width: 36, height: 36, borderRadius: 18, backgroundColor: '#0D1A28', borderWidth: 2, borderColor: C.accent },
+  tick: { position: 'absolute', top: 3, width: 2, height: 4, marginLeft: -1, backgroundColor: C.faint, borderRadius: 1 },
+  knob: { position: 'absolute', width: 36, height: 36, borderRadius: 18, backgroundColor: C.bg, borderWidth: 2, borderColor: C.accent },
   labels: { height: 20, marginHorizontal: 18 },
   label: { position: 'absolute', marginLeft: -12, width: 24, textAlign: 'center', fontSize: 12, color: C.sub, fontWeight: '600' },
 });

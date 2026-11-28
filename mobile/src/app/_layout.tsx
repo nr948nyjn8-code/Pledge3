@@ -14,7 +14,7 @@ export default function RootLayout() {
       <SlipProvider>
         <StatusBar style="light" />
         {/* on a desktop browser keep the phone-width column centred */}
-        <View style={{ flex: 1, backgroundColor: '#000' }}>
+        <View style={{ flex: 1, backgroundColor: '#050810' }}>
           <View style={{ flex: 1, width: '100%', maxWidth: Platform.OS === 'web' ? 560 : undefined, alignSelf: 'center', backgroundColor: C.bg }}>
             <Stack
               screenOptions={{
@@ -30,6 +30,7 @@ export default function RootLayout() {
               <Stack.Screen name="team/[name]" options={{ title: 'Team' }} />
               <Stack.Screen name="live/[id]" options={{ title: 'Live' }} />
               <Stack.Screen name="rules" options={{ title: 'Your rules' }} />
+              <Stack.Screen name="how" options={{ title: 'How it works' }} />
               <Stack.Screen name="diary" options={{ title: 'Results diary' }} />
             </Stack>
           </View>

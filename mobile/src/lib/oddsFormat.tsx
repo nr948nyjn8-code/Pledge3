@@ -67,7 +67,7 @@ const st = StyleSheet.create({
   opt: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 10 },
   optOn: { backgroundColor: C.accent },
   title: { color: C.ink, fontSize: 16, fontWeight: '800' },
-  titleOn: { color: '#04110D' },
+  titleOn: { color: C.bg },
   example: { color: C.faint, fontSize: 12, fontWeight: '600', marginTop: 1 },
-  exampleOn: { color: '#0B3B2F' },
+  exampleOn: { color: '#5A4510' },
 });
