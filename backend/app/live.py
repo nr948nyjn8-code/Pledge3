@@ -534,27 +534,54 @@ OTHER_COMPS = {"uefa.champions": "Champions League", "uefa.europa": "Europa Leag
 OTHER_PATH = DATA / "raw" / "other_comps.json"
 
 
+other_health: dict = {"updated": None, "games": 0, "by_comp": {}, "errors": []}
+OTHER_MAX_AGE = 2 * 3600  # European results matter for the weekend, so refresh every 2 hours
+
+
+def _comp_events(code: str, d1: date, d2: date) -> list[dict]:
+    url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{code}/scoreboard"
+    r = httpx.get(url, params={"dates": d1.strftime("%Y%m%d") + "-" + d2.strftime("%Y%m%d"), "limit": 500},
+                  headers=UA, timeout=15)
+    r.raise_for_status()
+    evs = r.json().get("events", [])
+    if evs:
+        return evs
+    # some competitions ignore date ranges: ask day by day around today instead
+    out = []
+    d = max(d1, date.today() - timedelta(days=10))
+    while d <= min(d2, date.today() + timedelta(days=7)):
+        r = httpx.get(url, params={"dates": d.strftime("%Y%m%d")}, headers=UA, timeout=15)
+        if r.status_code == 200:
+            out += r.json().get("events", [])
+        d += timedelta(days=1)
+    return out
+
+
 def sync_other_comps(today: date, force: bool = False) -> int | None:
-    """Fetch cup and European games for 3 weeks either side of today from ESPN (cached 6 hours)."""
+    """Fetch cup and European games for 3 weeks either side of today from ESPN (cached 2 hours)."""
     if not espn_enabled():
+        other_health["errors"] = ["ESPN feed switched off (ESPN_LIVE=0)"]
         return None
-    if not force and OTHER_PATH.exists() and time.time() - OTHER_PATH.stat().st_mtime < RESULTS_MAX_AGE:
+    if not force and OTHER_PATH.exists() and time.time() - OTHER_PATH.stat().st_mtime < OTHER_MAX_AGE:
         return None
-    rows = []
+    rows, errors, by_comp = [], [], {}
     d1, d2 = today - timedelta(days=21), today + timedelta(days=21)
-    dates = d1.strftime("%Y%m%d") + "-" + d2.strftime("%Y%m%d")
+    seen = set()
     for code, name in OTHER_COMPS.items():
         try:
-            r = httpx.get(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{code}/scoreboard",
-                          params={"dates": dates, "limit": 500}, headers=UA, timeout=15)
-            r.raise_for_status()
-            for ev in r.json().get("events", []):
+            n = 0
+            for ev in _comp_events(code, d1, d2):
                 g = espn_game(ev)
-                if g.get("kickoff"):
+                if g.get("kickoff") and g["source_id"] not in seen:
+                    seen.add(g["source_id"])
+                    n += 1
                     rows.append({"date": g["kickoff"][:10], "home": g["home"], "away": g["away"], "comp": name,
                                  "code": code, "id": g["source_id"], "state": g["state"], "score": g["score"]})
-        except Exception:  # noqa: BLE001
-            continue
+            by_comp[name] = n
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{name}: {e.__class__.__name__}")
+    other_health.update(updated=datetime.now().isoformat(timespec="minutes"), games=len(rows), by_comp=by_comp,
+                        errors=errors)
     if not rows:
         return None
     OTHER_PATH.parent.mkdir(parents=True, exist_ok=True)

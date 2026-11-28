@@ -171,6 +171,16 @@ def team_load(team: str, match_date: str, extra: list[dict] | None, squad: list[
                    key=lambda x: x["date"])
     out = {"team": team, "last": None, "next": None, "level": "none", "att_mult": 1.0, "def_mult": 1.0,
            "heavy": [], "rested": [], "rotation_risk": []}
+    past = sorted((x for x in extra if 0 < _days(x["date"], match_date) <= 14), key=lambda x: x["date"])
+    soon = sorted((x for x in extra if 0 < _days(match_date, x["date"]) <= 14), key=lambda x: x["date"])
+    if past:
+        x = past[-1]
+        out["recent"] = {"date": x["date"], "comp": x["comp"], "opp": x.get("opp"), "venue": x.get("venue"),
+                         "days": _days(x["date"], match_date), "score": x.get("score")}
+    if soon:
+        x = soon[0]
+        out["upcoming"] = {"date": x["date"], "comp": x["comp"], "opp": x.get("opp"), "venue": x.get("venue"),
+                           "days": _days(match_date, x["date"])}
     if after:
         n = after[0]
         out["next"] = {"date": n["date"], "comp": n["comp"], "opp": n.get("opp"), "days": _days(match_date, n["date"])}

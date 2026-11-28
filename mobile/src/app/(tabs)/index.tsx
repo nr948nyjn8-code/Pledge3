@@ -133,6 +133,14 @@ export default function Home() {
             {st_.live_odds && st_.odds_quota.remaining ? ` · ${st_.odds_quota.remaining} odds requests left` : ''}
           </Sub>
         )}
+        {st_?.europe && (
+          <Sub style={{ textAlign: 'center' }}>
+            {st_.europe.games
+              ? `Europe and cups: ${st_.europe.games} games for ${st_.europe.teams.length} Premier League sides`
+                + (st_.europe.recent[0] ? ` · latest ${st_.europe.recent[0].team} ${st_.europe.recent[0].comp} v ${st_.europe.recent[0].opp} (${st_.europe.recent[0].date.slice(5)})` : '')
+              : `Europe and cups: not loaded yet${st_.europe.health.errors.length ? ` (${st_.europe.health.errors.join(', ')})` : ', checking now'}`}
+          </Sub>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

@@ -182,7 +182,23 @@ const LEVEL_TEXT: Record<Fatigue['level'], [string, string]> = {
 
 /** Midweek cup/European game: who played the full game, who was rested, and the next big game. */
 function Legs({ f }: { f: Fatigue }) {
-  if (!f.last && !f.next) return null;
+  if (!f.last && !f.next) {
+    if (!f.recent && !f.upcoming) return (
+      <View style={{ gap: 4, marginBottom: 6 }}>
+        <Text style={st.label}>EUROPE AND CUPS</Text>
+        <Text style={st.meta}>No cup or European games in the two weeks either side.</Text>
+      </View>
+    );
+    const r = f.recent, u = f.upcoming;
+    return (
+      <View style={{ gap: 4, marginBottom: 6 }}>
+        <Text style={st.label}>EUROPE AND CUPS</Text>
+        {r && <Text style={st.text}>Last: {r.comp} {r.venue === 'H' ? 'v' : 'at'} {r.opp}{r.score && r.score.home != null ? ` ${r.venue === 'H' ? `${r.score.home}-${r.score.away}` : `${r.score.away}-${r.score.home}`}` : ''} · {r.days} days before</Text>}
+        {u && <Text style={st.text}>Next: {u.comp} {u.venue === 'H' ? 'v' : 'at'} {u.opp} · {u.days} days after</Text>}
+        <Text style={st.meta}>Far enough apart that it shouldn't tire them for this game.</Text>
+      </View>
+    );
+  }
   const [lvl, col] = LEVEL_TEXT[f.level];
   const sc = f.last?.score;
   const res = sc && sc.home != null && sc.away != null

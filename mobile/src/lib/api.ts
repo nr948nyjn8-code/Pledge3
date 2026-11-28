@@ -93,6 +93,8 @@ export type Fatigue = {
   heavy: { player: string; pos: string; minutes: number }[];
   rested: { player: string; pos: string; minutes: number }[];
   rotation_risk: string[];
+  recent?: { date: string; comp: string; opp: string | null; venue: 'H' | 'A' | null; days: number; score: { home: number | null; away: number | null } | null };
+  upcoming?: { date: string; comp: string; opp: string | null; venue: 'H' | 'A' | null; days: number };
 };
 export type MatchNews = {
   enabled: boolean;
@@ -217,6 +219,11 @@ export type Status = {
   live_odds: boolean; odds_quota: { remaining: string | null; used: string | null; last_call: string | null };
   ai: boolean; ai_model: string | null; player_bets: boolean;
   live_scores?: { source: string | null; error: string | null; espn: boolean; backup: boolean };
+  europe?: {
+    teams: string[]; games: number;
+    health: { updated: string | null; games: number; by_comp: Record<string, number>; errors: string[] };
+    recent: { date: string; team: string; comp: string; opp: string | null; score: { home: number | null; away: number | null } | null }[];
+  };
 };
 
 export type LiveState = 'pre' | 'in' | 'ht' | 'post' | 'off';

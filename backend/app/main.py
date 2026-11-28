@@ -341,6 +341,7 @@ def status():
         "ai": agents.enabled(),
         "ai_model": agents.MODEL if agents.enabled() else None,
         "player_bets": False,
+        "europe": (_maybe_refresh_europe(), europe_status())[1],
         "news": {"enabled": news_mod.enabled(), "adjust": news_mod.adjust_enabled(),
                  "injuries": news_mod.health.get("fpl"), "injuries_error": news_mod.health.get("fpl_error"),
                  "headlines_error": news_mod.health.get("headlines_error"), "ai_reader": agents.enabled()},
@@ -349,9 +350,56 @@ def status():
     }
 
 
+_europe_busy = {"on": False}
+
+
+def _maybe_refresh_europe() -> None:
+    """Re-pull cup/European games in the background when the copy is over 2 hours old."""
+    import threading
+    import time
+    p = live.OTHER_PATH
+    if _europe_busy["on"] or (p.exists() and time.time() - p.stat().st_mtime < live.OTHER_MAX_AGE):
+        return
+    _europe_busy["on"] = True
+
+    def run():
+        try:
+            if live.sync_other_comps(engine().today):
+                load()
+        except Exception as ex:  # noqa: BLE001
+            print("cup/European sync failed:", ex)
+        finally:
+            _europe_busy["on"] = False
+    threading.Thread(target=run, daemon=True).start()
+
+
+def europe_status() -> dict:
+    """What the app knows about Champions League, Europa, Conference and cup games (for the Home screen)."""
+    e = engine()
+    pl = {t for f in _state["fixtures"].values() for t in (f["home"], f["away"])}
+    teams = sorted(t for t in pl if e.extra.get(t))
+    today = e.today.isoformat()
+    recent = sorted(((x["date"], t, x["comp"], x.get("opp"), x.get("score")) for t in teams for x in e.extra[t]
+                     if x["date"] <= today), reverse=True)[:6]
+    return {"teams": teams, "games": sum(len(e.extra.get(t, [])) for t in pl), "health": live.other_health,
+            "recent": [{"date": d, "team": t, "comp": c, "opp": o, "score": s} for d, t, c, o, s in recent]}
+
+
+@app.post("/api/europe/refresh")
+def refresh_europe():
+    """Pull Champions League, Europa, Conference and cup games again now."""
+    live.sync_other_comps(engine().today, force=True)
+    load()
+    return europe_status()
+
+
 @app.post("/api/refresh")
 def refresh():
     run_pipeline()
+    try:
+        live.sync_other_comps(engine().today, force=True)
+    except Exception as e:  # noqa: BLE001
+        print("cup/European sync failed:", e)
     try:
         if live.sync_results(date(CURRENT_SEASON, 8, 1), engine().today, force=True):
             rebuild_data()
@@ -365,8 +413,16 @@ def _startup_sync() -> None:
     """Pull this season's results from the live feed (at most every 6 hours) and reload the model."""
     try:
         today = engine().today
-        n = live.sync_results(date(CURRENT_SEASON, 8, 1), today)
-        k = live.sync_other_comps(today)
+        try:
+            n = live.sync_results(date(CURRENT_SEASON, 8, 1), today)
+        except Exception as ex:  # noqa: BLE001
+            print("results sync failed:", ex)
+            n = None
+        try:
+            k = live.sync_other_comps(today)
+        except Exception as ex:  # noqa: BLE001
+            print("cup/European sync failed:", ex)
+            k = None
         if n:
             rebuild_data()
         if n or k:
