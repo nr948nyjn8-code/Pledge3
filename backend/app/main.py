@@ -30,7 +30,7 @@ def _load_env() -> None:
 
 _load_env()
 
-from . import agents, live, news as news_mod, odds as odds_mod, rules as rules_mod  # noqa: E402
+from . import agents, context as ctx_mod, live, news as news_mod, odds as odds_mod, rules as rules_mod  # noqa: E402
 from .catalog import FAMILIES, GROUPS, label, option_label, relevant_sides, team_hits, valid  # noqa: E402
 from .engine import Engine, PRED, STYLE_INFO, TIERS  # noqa: E402
 from .explain import explain  # noqa: E402
@@ -136,7 +136,8 @@ def match_core(fid: str, extras: bool = False) -> dict:
     """
     import time
     core = _state["detail"].get(fid)
-    if core and time.time() - core.get("t", 0) > CORE_TTL:
+    ttl = 300 if core and core["fixture"]["date"] <= engine().today.isoformat() else CORE_TTL  # matchday: line-ups
+    if core and time.time() - core.get("t", 0) > ttl:
         core = None
     if core and extras and core["news"].get("enabled") and not core["news"]["sources"].get("headlines"):
         core = None  # the match page wants headlines too
@@ -149,10 +150,38 @@ def match_core(fid: str, extras: bool = False) -> dict:
     probs_stats = e.markets(lh0, la0)
     # real-life context: team news nudges expected goals a little (never the rules)
     form = pat.get("form", {})
+    # matchday: official line-ups and the referee (ESPN), about an hour before kick-off
+    pm = None
+    if f["date"] == e.today.isoformat() and news_mod.enabled():
+        g = game_for_fixture(fid)
+        if g and g.get("source") == "espn" and g.get("state") in ("pre", "in", "ht"):
+            pm = ctx_mod.prematch(live._espn_get, g["source_id"])
     mn = news_mod.match_news(f, {s: (form.get(s) or {}).get("rest") for s in ("home", "away")}, with_headlines=extras,
-                             extra={"home": e.extra.get(f["home"]), "away": e.extra.get(f["away"])})
+                             extra={"home": e.extra.get(f["home"]), "away": e.extra.get(f["away"])},
+                             xi=(pm or {}).get("lineups"))
     adj = mn["adjust"]
     lh, la = (lh0 * adj["home"], la0 * adj["away"]) if adj["applied"] else (lh0, la0)
+    cx = {"weather": None, "referee": None, "motivation": []}
+    if mn.get("enabled"):
+        cx["weather"] = ctx_mod.weather(f, fetch=extras)
+        if cx["weather"] and news_mod.adjust_enabled():
+            lh, la = lh * cx["weather"]["goals_mult"], la * cx["weather"]["goals_mult"]
+        cx["referee"] = ctx_mod.referee_view((pm or {}).get("referee"))
+        if "derbies" not in _state:
+            _state["derbies"] = ctx_mod.derby_records(e.matches)
+        cx["motivation"] = ctx_mod.motivation(e.state, f["home"], f["away"], rules_mod._need,
+                                              mn.get("headlines") or {}, _state["derbies"])
+        mn["flags"] += cx["motivation"]
+        w = cx["weather"]
+        if w and w["notes"]:
+            mn["flags"].append({"side": None, "kind": "weather", "level": "medium" if w["goals_mult"] < 1 else "small",
+                                "text": f"Weather at kick-off: {w['sky']}, {w['temp']}°C. " + "; ".join(w["notes"]).capitalize() + "."})
+        r = cx["referee"]
+        if r and r.get("known") and r.get("style") in ("card-happy", "lenient"):
+            mn["flags"].append({"side": None, "kind": "referee", "level": "small",
+                                "text": f"Referee {r['name']} is {r['style']}: {r['cards']} cards a game vs "
+                                        f"{r['league']['cards']} average ({r['n']} games since 2019)."})
+    mn["context"] = cx
     probs = e.markets(lh, la) if (lh, la) != (lh0, la0) else probs_stats
     core = {
         "fixture": f, "lam": (lh, la), "xg": {"home": round(lh, 2), "away": round(la, 2)},
@@ -170,12 +199,29 @@ def match_core(fid: str, extras: bool = False) -> dict:
         core["explain"]["factors"].append({"label": "Team news", "text": " ".join(x["text"] for x in big[:3]) + moved,
                                            "lean": lean})
     core["odds"] = odds_mod.get_odds(f, probs, extras=extras)
+    if mn.get("enabled"):
+        mm = ctx_mod.market_moves(f, core["odds"])
+        cx["market"] = mm
+        for mv in mm["moves"]:
+            mname, slabel = label(mv["market"], mv["selection"], f["home"], f["away"])
+            way = "shortened" if mv["move_pts"] > 0 else "drifted"
+            mn["flags"].append({"side": None, "kind": "market", "level": "medium",
+                                "text": f"Market move: {slabel} {way} from {mv['from_odds']} to {mv['to_odds']} "
+                                        f"({mv['from_pct']}% to {mv['to_pct']}%). "
+                                        + ("Money is coming in for it." if mv["move_pts"] > 0 else "Money is going against it.")})
     # Andre's rules are judged on the stats alone; news only adds notes and fires his "weigh/watch" items
     core["rules"] = rules_mod.evaluate(e.state, f["home"], f["away"], {
         "probs": probs_stats, "patterns": pat, "best": core["odds"]["best"].get("1x2")})
     have = {r["id"] for r in core["rules"]}
     core["rules"] += [r for r in news_mod.rule_fires(mn, f) if r["id"] not in have]
     core["rule_news"] = {r["id"]: news_mod.rule_notes(r, mn, f) for r in core["rules"]}
+    w = cx.get("weather")
+    if w and w["goals_mult"] < 1:
+        for r in core["rules"]:
+            if r["id"] in news_mod.GOALS_UNDER:
+                core["rule_news"][r["id"]].append({"tone": "supports", "text": "Strong wind forecast: goals a little harder to come by."})
+            elif r["id"] in news_mod.GOALS_OVER:
+                core["rule_news"][r["id"]].append({"tone": "against", "text": "Strong wind forecast: goals a little harder to come by."})
     _state["detail"][fid] = core
     return core
 
@@ -218,6 +264,7 @@ def selection_info(core: dict, market: str, sel: str) -> dict:
         implied = 1 / best["price"]
         out.update({"implied_prob": round(implied, 4), "edge_pct": round(100 * (p - implied), 1),
                     "value": 100 * (p - implied) >= VALUE_EDGE})
+    out["confidence"] = confidence(core, market, sel, out)
     # an average that suits the market
     rh, ra = core["recent"]["home"], core["recent"]["away"]
     if market.startswith("total_") or market == "btts":
@@ -230,6 +277,52 @@ def selection_info(core: dict, market: str, sel: str) -> dict:
     else:
         out["avg"] = {"value": f"{core['xg']['home']:.1f}-{core['xg']['away']:.1f}", "label": "xG"}
     return out
+
+
+def confidence(core: dict, market: str, sel: str, info: dict) -> dict:
+    """How many independent signals agree with this pick: a simple meter, not a probability."""
+    fs = []
+
+    def add(label_: str, tone: str):
+        fs.append({"label": label_, "tone": tone})
+
+    p = info["model_prob"]
+    if p >= 0.65:
+        add("Model makes it likely", "for")
+    elif p <= 0.35:
+        add("Model makes it unlikely", "against")
+    if core["odds"].get("source") == "live" and info.get("edge_pct") is not None:
+        if info["edge_pct"] >= VALUE_EDGE:
+            add("Better price than the model's", "for")
+        elif info["edge_pct"] <= -VALUE_EDGE:
+            add("Price shorter than the model's", "against")
+    if info.get("hit_rate") is not None and info.get("hit_n", 0) >= 6:
+        if info["hit_rate"] >= 0.6:
+            add("Landed in most recent games", "for")
+        elif info["hit_rate"] <= 0.4:
+            add("Missed in most recent games", "against")
+    tags = info.get("rules") or []
+    if any(not t["against"] for t in tags):
+        add("Your rules back it", "for")
+    if any(t["against"] for t in tags):
+        add("Your rules say leave it off", "against")
+    if any(t.get("news_against") for t in tags):
+        add("This week's news goes against the rule", "against")
+    if (info.get("news_shift") or 0) >= 1:
+        add("Team news helps it", "for")
+    elif (info.get("news_shift") or 0) <= -1:
+        add("Team news hurts it", "against")
+    for mv in ((core["news"].get("context") or {}).get("market") or {}).get("moves", []):
+        if mv["market"] == market and mv["selection"] == sel:
+            add("Money coming in for it" if mv["move_pts"] > 0 else "Money going against it",
+                "for" if mv["move_pts"] > 0 else "against")
+    w = (core["news"].get("context") or {}).get("weather")
+    if w and w["goals_mult"] < 1 and market.startswith("total_"):
+        add("Strong wind", "for" if sel == "under" else "against")
+    n_for = sum(f["tone"] == "for" for f in fs)
+    n_against = sum(f["tone"] == "against" for f in fs)
+    level = "strong" if n_for >= 3 and n_against == 0 else "weak" if n_against > n_for else "mixed"
+    return {"for": n_for, "against": n_against, "level": level, "factors": fs}
 
 
 # ---------------------------------------------------------------- status
@@ -363,7 +456,7 @@ def news_view(core: dict) -> dict:
     return {
         "enabled": True, "flags": mn["flags"], "availability": mn["availability"], "headlines": mn["headlines"],
         "adjust": {**mn["adjust"], "xg_stats": core["xg_stats"], "xg": core["xg"]}, "moved": moved,
-        "fatigue": mn.get("fatigue"),
+        "fatigue": mn.get("fatigue"), "context": mn.get("context"),
         "sources": mn["sources"], "ai": news_mod.ai_cached(f["id"]), "ai_available": agents.enabled(),
         "thresholds": news_mod.NEWS_T,
     }
@@ -547,7 +640,7 @@ def price_slip(slip: Slip) -> dict:
         f = core["fixture"]
         legs.append({
             **{k: info[k] for k in ("fixture_id", "market", "selection", "market_name", "label", "model_prob",
-                                     "fair_odds", "best", "prices", "why", "last5", "hit_rate", "avg", "rules")},
+                                     "fair_odds", "best", "prices", "why", "last5", "hit_rate", "avg", "rules", "confidence")},
             "leg_id": str(i + 1), "match": f"{f['home']} v {f['away']}", "date": f["date"],
             "odds": round(price, 2), "bookmaker": book_key,
             "book_titles": {b["key"]: b["title"] for b in core["odds"]["books"]},
@@ -791,6 +884,84 @@ def news_brief(core: dict) -> dict:
         "expected_goals_stats_only": core["xg_stats"], "expected_goals_with_news": core["xg"],
         "injury_feed": "ok" if mn["sources"]["fpl"] else (mn["sources"].get("fpl_error") or "unavailable"),
     }
+
+
+# ---------------------------------------------------------------- results diary
+@app.get("/api/diary/suggestions")
+def diary_suggestions(days: int = 7):
+    """Every bet the app suggests this week, with a snapshot of the factors behind it.
+
+    The phone keeps the diary (like saved slips) and settles each bet after the game, so it can show which
+    factors win. Suggested = a pick one of Andre's rules backs, or a pick the confidence meter rates strong."""
+    out = []
+    for f in upcoming(days):
+        core = match_core(f["id"])
+        picks = {}
+        for r in core["rules"]:
+            for mk, sel in r["picks"]:
+                picks.setdefault((mk, sel), set()).add(r["title"])
+        strong = []
+        for mk in DETAIL_MARKETS:
+            for sel in PRED[mk]:
+                info = selection_info(core, mk, sel)
+                if info["confidence"]["level"] == "strong" and 0.55 <= info["model_prob"] <= 0.77:  # skip prices too short to bother with
+                    strong.append((info["confidence"]["for"], info["model_prob"], mk, sel))
+        for _, _, mk, sel in sorted(strong, reverse=True)[:2]:
+            picks.setdefault((mk, sel), set())
+        for (mk, sel), rule_titles in picks.items():
+            info = selection_info(core, mk, sel)
+            out.append({
+                "key": f"{f['id']}|{mk}|{sel}", "fixture_id": f["id"], "date": f["date"], "time": f["time"],
+                "home": f["home"], "away": f["away"], "market": mk, "selection": sel,
+                "label": info["label"], "market_name": info["market_name"],
+                "model_prob": info["model_prob"], "stats_prob": info.get("stats_prob"),
+                "odds": (info.get("best") or {}).get("price") if core["odds"].get("source") == "live" else None,
+                "fair_odds": info["fair_odds"],
+                "why": "rule" if rule_titles else "confidence", "rules": sorted(rule_titles),
+                "confidence": info["confidence"],
+                "news": sorted({x["kind"] for x in core["news"].get("flags", [])}),
+            })
+    return {"suggestions": out}
+
+
+class SettleLeg(BaseModel):
+    fixture_id: str
+    date: str
+    home: str
+    away: str
+    market: str
+    selection: str
+
+
+class SettleReq(BaseModel):
+    legs: list[SettleLeg]
+
+
+@app.post("/api/settle")
+def settle(req: SettleReq):
+    """Won / lost / pending for past picks, from the final scores."""
+    e = engine()
+    scores = {(m["date"], m["home"], m["away"]): (m["hg"], m["ag"]) for m in e.matches if m["date"] >= "2026-01-01"}
+    for r in live.load_results():
+        if r.get("hg") is not None:
+            scores[(r["date"], r["home"], r["away"])] = (r["hg"], r["ag"])
+    try:
+        for g in live_games()[0]:
+            if g["state"] == "post" and g["score"]["home"] is not None and g.get("kickoff"):
+                scores[(g["kickoff"][:10], g["home"], g["away"])] = (g["score"]["home"], g["score"]["away"])
+    except Exception:  # noqa: BLE001
+        pass
+    by_teams = {(h, a): (d, sc) for (d, h, a), sc in scores.items()}
+    out = []
+    for l in req.legs:
+        sc = scores.get((l.date, l.home, l.away))
+        if sc is None and (l.home, l.away) in by_teams and by_teams[(l.home, l.away)][0] >= l.date:
+            sc = by_teams[(l.home, l.away)][1]  # moved to another date
+        if sc is None or not valid(l.market, l.selection):
+            out.append({"status": "pending"})
+            continue
+        out.append({"status": "won" if PRED[l.market][l.selection](*sc) else "lost", "score": f"{sc[0]}-{sc[1]}"})
+    return {"results": out}
 
 
 class AutoReq(BaseModel):

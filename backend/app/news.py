@@ -256,21 +256,34 @@ def _staleness(p: dict) -> tuple[float, int | None]:
     return 1.0, days
 
 
-def availability(team: str, data: dict | None) -> dict:
-    """Absences that matter for one team and what they do to expected goals."""
+def availability(team: str, data: dict | None, xi: list[str] | None = None) -> dict:
+    """Absences that matter for one team and what they do to expected goals.
+
+    xi: the official starting XI when it is out (about an hour before kick-off). Then anyone in it counts as
+    playing, and a regular left out counts as missing ("line-up lock")."""
     if not data or team not in data["teams"]:
         return {"absences": [], "att_mult": 1.0, "def_mult": 1.0, "main_striker_out": None, "known": False}
     absences, att_loss, def_gain = [], 0.0, 0.0
     striker = None
+    in_xi = None
+    if xi:
+        in_xi = {(fatigue._match_player(n, data["teams"][team]) or {}).get("id") for n in xi} - {None}
     for p in data["teams"][team]:
         q = _out_prob(p)
+        benched = False
+        if in_xi is not None:
+            if p["id"] in in_xi:
+                continue
+            if p["status"] not in ("u", "n") and (p["starts_share"] >= NT["regular"] or p["main_striker"] or q >= 0.25):
+                benched = q < 0.25
+                q = 1.0
         if q < 0.25:
             continue
         regular = p["starts_share"] >= NT["regular"]
         key_att = p["attack_share"] >= NT["key_attack"]
         if not (regular or key_att or p["main_striker"] or p["starts_share"] >= 0.4):
             continue
-        w, days = _staleness(p)
+        w, days = (1.0, 0) if benched else _staleness(p)
         att = NT["replace"] * q * w * p["attack_share"]
         de = 0.0
         if regular:
@@ -284,7 +297,7 @@ def availability(team: str, data: dict | None) -> dict:
             role.append("key attacker")
         if regular:
             role.append(f"regular {POS_NAME.get(p['pos_n'], 'player')}" if p["pos_n"] != 1 else "first-choice keeper")
-        status = {"i": "injured", "s": "suspended", "d": "doubtful"}.get(p["status"], "doubtful")
+        status = "not in XI" if benched else {"i": "injured", "s": "suspended", "d": "doubtful"}.get(p["status"], "doubtful")
         a = {
             "player": p["name"], "pos": p["pos"], "status": status, "chance": p["chance"],
             "out_prob": round(q, 2), "news": p["news"], "since_days": days,
@@ -301,7 +314,7 @@ def availability(team: str, data: dict | None) -> dict:
         "absences": absences,
         "att_mult": round(max(NT["att_floor"], 1 - att_loss), 3),
         "def_mult": round(min(NT["def_cap"], 1 + def_gain), 3),
-        "main_striker_out": striker, "known": True,
+        "main_striker_out": striker, "known": True, "lineup": in_xi is not None,
     }
 
 
@@ -417,7 +430,7 @@ def applies(fixture: dict, data: dict | None) -> bool:
 
 
 def match_news(fixture: dict, rest: dict | None = None, with_headlines: bool = False,
-               extra: dict | None = None) -> dict:
+               extra: dict | None = None, xi: dict | None = None) -> dict:
     """Everything newsworthy about one match.
 
     rest: {"home": rest_info, "away": rest_info}; extra: {"home": [cup/European games], "away": [...]}."""
@@ -425,7 +438,8 @@ def match_news(fixture: dict, rest: dict | None = None, with_headlines: bool = F
         return {"enabled": False, "adjust": {"home": 1.0, "away": 1.0, "applied": False}, "flags": []}
     h, a = fixture["home"], fixture["away"]
     data = fpl()
-    av = {"home": availability(h, data), "away": availability(a, data)}
+    xi = xi or {}
+    av = {"home": availability(h, data, xi.get("home")), "away": availability(a, data, xi.get("away"))}
     heads = {"home": headlines(h, fetch=with_headlines), "away": headlines(a, fetch=with_headlines)}
     mgr = {s: manager_change(heads[s] or []) for s in ("home", "away")}
     live = applies(fixture, data)
@@ -438,13 +452,18 @@ def match_news(fixture: dict, rest: dict | None = None, with_headlines: bool = F
     fat = {}
     for s_, t_ in (("home", h), ("away", a)):
         squad = (data or {}).get("teams", {}).get(t_)
-        fat[s_] = fatigue.team_load(t_, fixture["date"], (extra or {}).get(s_), squad, fetch=with_headlines)
+        fat[s_] = fatigue.team_load(t_, fixture["date"], (extra or {}).get(s_), squad, fetch=with_headlines,
+                                    match_time=fixture.get("time"))
     mult_h *= fat["home"]["att_mult"] * fat["away"]["def_mult"]
     mult_a *= fat["away"]["att_mult"] * fat["home"]["def_mult"]
     flags = []
     names = {"home": h, "away": a}
     for s in ("home", "away"):
         t, x = names[s], av[s]
+        if x.get("lineup"):
+            out_xi = [b for b in x["absences"] if b["status"] == "not in XI"]
+            flags.append({"side": s, "kind": "lineup", "level": "big" if any("main striker" in b["role"] or "key" in b["role"] for b in out_xi) else "medium" if out_xi else "small",
+                          "text": f"{t} line-up is in" + (": left out " + ", ".join(f"{b['player']} ({b['pos']})" for b in out_xi[:5]) + "." if out_xi else ": full strength, no regulars left out.")})
         if x.get("in_window") is False:
             pass
         elif x["main_striker_out"]:
@@ -519,6 +538,9 @@ def fatigue_flags(s: str, t: str, f: dict, r: dict) -> list[dict]:
         out.append({"side": s, "kind": "congestion", "level": "small",
                     "text": f"{t} played {r.get('last_comp') or 'a game'} {r['days']} days earlier "
                             f"({r.get('games_8d', 0)} games in 8 days)."})
+    if f.get("travel"):
+        out.append({"side": s, "kind": "travel", "level": "small",
+                    "text": f"{t} {f['travel']['text']}: travel takes a bit out of the legs."})
     if nxt:
         big = nxt["comp"] in ("Champions League", "Europa League", "Conference League")
         out.append({"side": s, "kind": "rotation", "level": "medium" if big else "small",

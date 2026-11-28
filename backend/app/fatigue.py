@@ -46,6 +46,8 @@ FATIGUE_T = {
     "heavy_def": 1.02,        # ...and the opponent +2%
     "rotated_att": 1.02,      # rotated: fresh first team, cancels the short-rest penalty
     "window_after": 3,        # a big game this soon after = rotation risk
+    "travel_att": 0.99,       # away European trip 3 days or fewer before: -1%
+    "early_att": 0.99,        # ...and an early kick-off (13:30 or before) on top: another -1%
 }
 FT = FATIGUE_T
 
@@ -156,8 +158,11 @@ def _days(a: str, b: str) -> int:
     return (date.fromisoformat(b) - date.fromisoformat(a)).days
 
 
+EURO = ("Champions League", "Europa League", "Conference League")
+
+
 def team_load(team: str, match_date: str, extra: list[dict] | None, squad: list[dict] | None,
-              fetch: bool = True) -> dict:
+              fetch: bool = True, match_time: str | None = None) -> dict:
     """Fatigue and rotation picture for one team before one league game."""
     extra = extra or []
     before = sorted((x for x in extra if 0 < _days(x["date"], match_date) <= FT["window_before"]),
@@ -176,6 +181,12 @@ def team_load(team: str, match_date: str, extra: list[dict] | None, squad: list[
     last = {"date": g["date"], "comp": g["comp"], "opp": g.get("opp"), "venue": g.get("venue"), "days": days,
             "score": g.get("score"), "lineups": False}
     out["last"] = last
+    # travel and kick-off timing: an away European trip, then a quick turnaround or an early kick-off
+    if g["comp"] in EURO and g.get("venue") == "A" and days <= FT["short_rest"]:
+        early = bool(match_time) and match_time <= "13:30"
+        out["travel"] = {"text": f"travelled to {g.get('opp')} for {g['comp']} {days} days before"
+                                 + (f", then a {match_time} kick-off" if early else ""), "early": early}
+        out["att_mult"] = FT["travel_att"] * (FT["early_att"] if early else 1.0)
     lu = lineup(g["code"], g["id"], fetch=fetch) if g.get("code") and g.get("id") else None
     if not lu:
         out["level"] = "unknown"
@@ -206,10 +217,10 @@ def team_load(team: str, match_date: str, extra: list[dict] | None, squad: list[
     out["heavy"], out["rested"] = heavy, rested
     short = days <= FT["short_rest"]
     if short and len(heavy) >= FT["heavy_count"]:
-        out.update(level="heavy", att_mult=FT["heavy_att"], def_mult=FT["heavy_def"])
+        out.update(level="heavy", att_mult=out["att_mult"] * FT["heavy_att"], def_mult=FT["heavy_def"])
         out["rotation_risk"] = [h["player"] for h in heavy]
     elif short and started_regs is not None and len(regulars) >= 8 and started_regs <= FT["rotated_count"]:
-        out.update(level="rotated", att_mult=FT["rotated_att"])
+        out.update(level="rotated", att_mult=out["att_mult"] * FT["rotated_att"])
     else:
         out["level"] = "normal" if short else "rested_enough"
     return out

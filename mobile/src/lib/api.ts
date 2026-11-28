@@ -54,6 +54,20 @@ export type Selection = {
   avg: { value: number | string; label: string }; why: string;
   rules?: RuleTag[];
   stats_prob?: number; news_shift?: number;
+  confidence?: Confidence;
+};
+export type Confidence = { for: number; against: number; level: 'strong' | 'mixed' | 'weak'; factors: { label: string; tone: 'for' | 'against' }[] };
+export type Weather = { temp: number | null; wind: number; gusts: number; rain_mm: number; sky: string; goals_mult: number; notes: string[] };
+export type Referee = { name: string; known: boolean; n?: number; cards?: number; fouls?: number; goals?: number; style?: string; league?: { cards: number; fouls: number; goals: number } };
+export type MarketMove = { market: string; selection: string; from_pct: number; to_pct: number; move_pts: number; since: string; from_odds: number; to_odds: number };
+export type MatchContext = {
+  weather: Weather | null; referee: Referee | null;
+  market?: { tracked: boolean; moves: MarketMove[]; outliers: { market: string; selection: string; book: string; price: number; others_odds: number }[] };
+};
+export type Suggestion = {
+  key: string; fixture_id: string; date: string; time: string; home: string; away: string; market: string; selection: string;
+  label: string; market_name: string; model_prob: number; stats_prob?: number | null; odds: number | null; fair_odds: number | null;
+  why: 'rule' | 'confidence'; rules: string[]; confidence: Confidence; news: string[];
 };
 export type RuleTier = 'banker' | 'rule' | 'star' | 'weigh' | 'watch' | 'warn';
 export type RuleTag = { id: string; tier: RuleTier; label: string; title: string; against: boolean; news_against?: boolean };
@@ -83,6 +97,7 @@ export type Fatigue = {
 export type MatchNews = {
   enabled: boolean;
   fatigue?: Record<'home' | 'away', Fatigue>;
+  context?: MatchContext;
   flags: NewsFlag[];
   availability: Record<'home' | 'away', { absences: Absence[]; att_mult: number; def_mult: number; known: boolean }>;
   headlines: Record<'home' | 'away', Headline[] | null>;
@@ -256,6 +271,9 @@ export const api = {
   refreshOdds: () => req<Status>('/api/odds/refresh', { method: 'POST' }),
   fixtures: (days = 21) => req<Fixture[]>(`/api/fixtures?days=${days}`),
   match: (id: string) => req<MatchDetail>(`/api/matches/${encodeURIComponent(id)}`),
+  suggestions: (days = 7) => req<{ suggestions: Suggestion[] }>(`/api/diary/suggestions?days=${days}`),
+  settle: (legs: { fixture_id: string; date: string; home: string; away: string; market: string; selection: string }[]) =>
+    req<{ results: { status: 'won' | 'lost' | 'pending'; score?: string }[] }>('/api/settle', { method: 'POST', body: JSON.stringify({ legs }) }),
   news: (id: string) => req<MatchNews>(`/api/matches/${encodeURIComponent(id)}/news`),
   newsAi: (id: string, force = false) =>
     req<MatchNews>(`/api/matches/${encodeURIComponent(id)}/news/ai${force ? '?force=true' : ''}`, { method: 'POST' }),

@@ -37,6 +37,18 @@ Stats-only apps miss what happened this week. PL Edge reads the news on top of t
   the web for confirmed team news, line-ups, manager news, rotation and motivation, and say where it backs up or
   argues against your rules. Cached for 3 hours per match, so it only costs when you tap it.
 
+- **Line-up lock**: on matchday, once the official XIs are out (about an hour before kick-off, from ESPN), a regular
+  left out counts as missing and anyone named counts as playing, so every pick re-scores.
+- **Matchday context**: weather at the ground (Open-Meteo, free; strong wind 40+ km/h takes 3% off both sides'
+  goals), the referee's card, foul and goal record since 2019 (from the football-data.co.uk files), derbies, dead
+  rubbers and a manager under pressure (flags only), travel after an away European trip and early kick-offs.
+- **Market moves** (needs `ODDS_API_KEY`): a price that moves 4+ points since first seen, or one bookmaker far out of
+  line with the rest. The free host forgets first-seen prices when it restarts, so moves count from the last restart.
+- **Confidence meter**: every bet card shows how many signals agree (model, price, recent hits, your rules, team news,
+  market, weather) as green and red dots. It is a count, not a probability.
+- **Results diary** (Home, *Diary →*): every suggested bet (your rule picks plus strong-meter picks) is logged with its
+  factors, settled after the game, and the "Which factors win" table shows each factor's record. Kept on the phone.
+
 What it changes:
 - **The numbers**: a missing scorer or creator cuts his team's expected goals (a backup covers about half), a missing
   keeper or regular defenders add to the other side's. Older injuries count less, since recent results already show

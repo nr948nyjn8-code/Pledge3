@@ -11,3 +11,4 @@ backend/web/
 backend/data/news_ai.json
 backend/data/lineups_cache.json
 backend/data/raw/other_comps.json
+backend/data/odds_seen.json

@@ -80,6 +80,7 @@ export function BetCard({ card, showFixture = true }: { card: BetCardData; showF
       </View>
 
       <RuleChips tags={sel.rules} />
+      <Meter c={sel.confidence} />
 
       <View style={st.strip}>
         <Pressable style={st.cell} onPress={() => setWhy(!why)}>
@@ -119,6 +120,11 @@ export function BetCard({ card, showFixture = true }: { card: BetCardData; showF
             Model {pct(sel.model_prob, 1)} (fair {odds(sel.fair_odds)})
             {sel.best ? ` · best ${odds(sel.best.price)} at ${sel.best.title} implies ${pct(sel.implied_prob, 1)}` : ' · no bookmaker price'}
           </Text>
+          {!!sel.confidence?.factors.length && (
+            <Text style={st.whyMeta}>
+              {sel.confidence.factors.map((f) => `${f.tone === 'for' ? '✓' : '✕'} ${f.label}`).join('   ')}
+            </Text>
+          )}
           {sel.news_shift != null && (
             <Text style={[st.whyMeta, { color: C.amber }]}>
               Team news moved this {sel.news_shift > 0 ? 'up' : 'down'} {Math.abs(sel.news_shift).toFixed(1)} points (stats alone: {pct(sel.stats_prob, 1)})
@@ -131,6 +137,7 @@ export function BetCard({ card, showFixture = true }: { card: BetCardData; showF
 }
 
 const st = StyleSheet.create({
+  dot: { width: 8, height: 8, borderRadius: 4 },
   card: { backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.line, padding: 14, gap: 12 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   title: { fontSize: 17, fontWeight: '800', color: C.ink },
@@ -156,3 +163,22 @@ const st = StyleSheet.create({
   whyText: { fontSize: 14, color: C.ink, lineHeight: 20 },
   whyMeta: { fontSize: 12, color: C.sub, marginTop: 6 },
 });
+
+const METER_COL = { strong: C.green, mixed: C.amber, weak: C.red } as const;
+const METER_TEXT = { strong: 'Signals agree', mixed: 'Mixed signals', weak: 'Signals against' } as const;
+
+/** How many signals agree with the pick: green dots for, red for against. Tap WHY to see them. */
+function Meter({ c }: { c?: import('@/lib/api').Confidence }) {
+  if (!c || (!c.for && !c.against)) return null;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <View style={{ flexDirection: 'row', gap: 3 }}>
+        {Array.from({ length: c.for }).map((_, i) => <View key={'f' + i} style={[st.dot, { backgroundColor: C.green }]} />)}
+        {Array.from({ length: c.against }).map((_, i) => <View key={'a' + i} style={[st.dot, { backgroundColor: C.red }]} />)}
+      </View>
+      <Text style={{ fontSize: 12, fontWeight: '700', color: METER_COL[c.level] }}>
+        {c.level === 'mixed' && !c.against ? 'Leans for' : METER_TEXT[c.level]} · {c.for} for, {c.against} against
+      </Text>
+    </View>
+  );
+}

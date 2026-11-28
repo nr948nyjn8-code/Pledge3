@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, H, Sub } from '@/components/ui';
-import { api, Absence, AiNews, Fatigue, MatchDetail, MatchNews } from '@/lib/api';
+import { api, Absence, AiNews, Fatigue, MatchContext, MatchDetail, MatchNews } from '@/lib/api';
 import { C, pct } from '@/lib/theme';
 
 const LEVEL_COL = { big: C.red, medium: C.amber, small: C.sub } as const;
@@ -40,6 +40,8 @@ export function NewsTab({ m }: { m: MatchDetail }) {
         )) : <Sub>No team news that matters for this game{n.sources.fpl ? '' : ' (the injury feed could not be reached)'}.</Sub>}
         <Moved n={n} />
       </Card>
+
+      {n.context && <Matchday cx={n.context} />}
 
       <Card style={{ gap: 10 }}>
         <H>AI news reader</H>
@@ -94,6 +96,10 @@ export function NewsTab({ m }: { m: MatchDetail }) {
           before, their goals go down 3% and the opponent's up 2%, on top of the model's own rest effect. If the
           manager rested most of them, the first team counts as fresh. A big game straight after is flagged as a
           rotation risk.</Sub>
+        <Sub>On matchday, once the official line-ups are out (about an hour before kick-off), a regular left out counts as
+          missing and anyone named in the XI counts as playing, so the chances re-score. Strong wind at the ground
+          (40+ km/h) takes 3% off both sides' goals. Derbies, dead rubbers, a manager under pressure, the referee's
+          card record and big price moves are shown for you to weigh; they don't change the numbers.</Sub>
         <Sub>Your rules still fire on the stats alone. News only adds notes saying where it backs a rule up or argues
           against it, and fires two of your items automatically: missing main striker and new-manager lift.</Sub>
         <Text style={st.meta}>
@@ -125,6 +131,47 @@ function Moved({ n }: { n: MatchNews }) {
         );
       })}
     </View>
+  );
+}
+
+/** Weather at the ground, the referee (on matchday) and market moves. */
+function Matchday({ cx }: { cx: MatchContext }) {
+  const w = cx.weather, r = cx.referee, mk = cx.market;
+  if (!w && !r && !mk?.tracked) return null;
+  return (
+    <Card style={{ gap: 8 }}>
+      <H>Matchday</H>
+      {w && (
+        <View>
+          <Text style={st.label}>WEATHER AT KICK-OFF</Text>
+          <Text style={st.text}>{w.sky || 'Forecast'}{w.temp != null ? `, ${Math.round(w.temp)}°C` : ''} · wind {w.wind} km/h (gusts {w.gusts}){w.rain_mm ? ` · rain ${w.rain_mm} mm` : ''}</Text>
+          {w.notes.map((x) => <Text key={x} style={[st.meta, { color: w.goals_mult < 1 ? C.amber : C.sub }]}>{x}{w.goals_mult < 1 ? ` (goals ${Math.round(100 * (w.goals_mult - 1))}%)` : ''}</Text>)}
+        </View>
+      )}
+      <View>
+        <Text style={st.label}>REFEREE</Text>
+        {r ? (r.known
+          ? <Text style={st.text}>{r.name}: {r.cards} cards, {r.fouls} fouls, {r.goals} goals a game ({r.n} games){r.league ? ` · league ${r.league.cards} cards` : ''}{r.style && r.style !== 'average' ? ` · ${r.style}` : ''}</Text>
+          : <Text style={st.text}>{r.name} (no Premier League record since 2019)</Text>)
+          : <Text style={st.meta}>Shown on matchday, once the referee is listed.</Text>}
+      </View>
+      {mk?.tracked && (
+        <View>
+          <Text style={st.label}>MARKET</Text>
+          {!mk.moves.length && !mk.outliers.length && <Text style={st.meta}>No big price moves since the server started watching.</Text>}
+          {mk.moves.map((m) => (
+            <Text key={m.market + m.selection} style={[st.text, { color: m.move_pts > 0 ? C.green : C.red }]}>
+              {m.market} {m.selection}: {m.from_odds} → {m.to_odds} ({m.move_pts > 0 ? '+' : ''}{m.move_pts} pts)
+            </Text>
+          ))}
+          {mk.outliers.map((o) => (
+            <Text key={o.market + o.selection + o.book} style={st.meta}>
+              {o.book} has {o.market} {o.selection} at {o.price} vs about {o.others_odds} elsewhere: an outlier price.
+            </Text>
+          ))}
+        </View>
+      )}
+    </Card>
   );
 }
 

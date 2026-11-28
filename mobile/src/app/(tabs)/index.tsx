@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { OddsToggle, useOddsFormat } from '@/lib/oddsFormat';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { syncDiary } from '@/lib/diary';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { OddsSlider } from '@/components/OddsSlider';
@@ -20,6 +21,7 @@ const GROUPS = [
 
 export default function Home() {
   useOddsFormat();
+  useEffect(() => { syncDiary().catch(() => {}); }, []); // log this week's suggestions, settle finished ones
   const fx = useApi(() => api.fixtures(10));
   const status = useApi(() => api.status());
   const slip = useSlip();
@@ -146,7 +148,10 @@ function RulesThisWeek({ data }: { data: RulesPage }) {
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
         <SectionTitle>Your rules this week</SectionTitle>
-        <Pressable onPress={() => router.push('/rules')}><Text style={st.more}>All rules →</Text></Pressable>
+        <View style={{ flexDirection: 'row', gap: 14 }}>
+          <Pressable onPress={() => router.push('/diary')}><Text style={st.more}>Diary →</Text></Pressable>
+          <Pressable onPress={() => router.push('/rules')}><Text style={st.more}>All rules →</Text></Pressable>
+        </View>
       </View>
       {!fired.length && <Sub>None of your rules fire on the next 10 days of games.</Sub>}
       {fired.slice(0, 6).map(({ r, u }, i) => (
