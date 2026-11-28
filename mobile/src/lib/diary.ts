@@ -3,7 +3,10 @@ import { api, Suggestion } from '@/lib/api';
 
 /** The results diary lives on this phone (like saved slips). Every bet the app suggests is logged with the
  * factors behind it, the snapshot is refreshed until kick-off, and each bet is settled after the game. */
-export type DiaryEntry = Suggestion & { logged: string; status: 'pending' | 'won' | 'lost'; score?: string };
+export type DiaryEntry = Suggestion & {
+  logged: string; status: 'pending' | 'won' | 'lost'; score?: string;
+  verdict?: 'style' | 'luck'; // Andre's call on a loss: the read was wrong (style) or the ball wasn't kind (bad luck)
+};
 
 const STORE = 'pl-edge-diary-v1';
 
@@ -55,6 +58,24 @@ export async function syncDiary(): Promise<DiaryEntry[]> {
   diary.sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
   await save(diary);
   return diary;
+}
+
+/** Tag a loss as style or bad luck (tap again to clear). */
+export async function setVerdict(key: string, verdict: 'style' | 'luck'): Promise<DiaryEntry[]> {
+  const d = await loadDiary();
+  const e = d.find((x) => x.key === key);
+  if (e) e.verdict = e.verdict === verdict ? undefined : verdict;
+  await save(d);
+  return d;
+}
+
+/** The most recent round: settled bets from the last 7 days before the latest result. */
+export function lastRound(d: DiaryEntry[]): DiaryEntry[] {
+  const settled = d.filter((e) => e.status !== 'pending');
+  if (!settled.length) return [];
+  const latest = settled.map((e) => e.date).sort().pop()!;
+  const from = new Date(new Date(`${latest}T12:00:00`).getTime() - 6 * 86400000).toISOString().slice(0, 10);
+  return settled.filter((e) => e.date >= from);
 }
 
 export type FactorRow = { label: string; won: number; n: number };

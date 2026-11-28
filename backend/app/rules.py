@@ -34,6 +34,11 @@ THRESHOLDS = {
     "coin_flip_top": 0.45,       # favourite under 45%, or...
     "coin_flip_gap": 0.08,       # ...top two outcomes within 8 points
     "star_style_gap": 0.04,      # style nudge favouring the underdog by 4%+
+    "damage_places": 8,          # damage limitation: away side 8+ places lower...
+    "damage_ppg": 0.8,           # ...and 0.8+ points a game worse than the home side
+    "patchy_home_ppg_lo": 1.0,   # patchy home side: more than a point a game at home...
+    "patchy_home_ppg_hi": 1.6,   # ...but under 1.6, and
+    "patchy_home_win_hi": 0.45,  # wins under 45% of home games (so not genuinely poor, not strong)
 }
 T = THRESHOLDS
 
@@ -84,6 +89,13 @@ RULES = [
     {"id": "watch_two_attacking", "tier": "watch", "title": "Two attacking sides: Over 2.5",
      "desc": "", "your_record": "0/1 (Arsenal v Dortmund missed)",
      "test": "Both sides score 20%+ more than average."},
+    {"id": "watch_damage_limitation", "tier": "watch", "title": "Damage-limitation away side: fewer goals",
+     "desc": "A clearly weaker side away at a strong one sets up not to get battered. Under 3.5.", "your_record": None,
+     "test": "Away side 8+ places lower and 0.8+ points a game worse than the home side."},
+    {"id": "watch_patchy_home", "tier": "watch", "title": "Better side away at a patchy home side",
+     "desc": "Rule 4 leaves patchy home sides out. This tracks whether the away win or draw still works there.",
+     "your_record": None,
+     "test": "Rule 4's away-side test, but the home side takes 1.0 to 1.6 points a game at home and wins under 45% (4+ played)."},
     {"id": "watch_new_manager", "tier": "watch", "title": "New-manager lift",
      "desc": "", "your_record": "1 for (Lyon), 3 against (Pochettino, Lens, Palace)",
      "test": "From the news: a manager-change headline about the side in the last 6 weeks (BBC Sport, Google News). Check it is a real new appointment."},
@@ -98,6 +110,8 @@ PICKS = {
     "rule_chaotic_home": ([("total_2.5", "over"), ("btts", "yes")], []),
     "watch_attack_v_leaky": ([("total_2.5", "over")], []),
     "watch_two_attacking": ([("total_2.5", "over")], []),
+    "watch_damage_limitation": ([("total_3.5", "under")], []),
+    "watch_patchy_home": ([("double_chance", "draw_away")], []),
 }
 
 
@@ -157,6 +171,17 @@ def evaluate(st: SeasonState, home: str, away: str, ctx: dict | None = None) -> 
         fire("banker_rule4",
              f"{away} ({_ord(pa)}, {ar['ppg']} pts a game) visit {home} ({_ord(ph)}), who are genuinely poor at home: "
              f"{hh['w']}W {hh['d']}D {hh['l']}L, {hh['ppg']} pts a game, {hh['gf']}-{hh['ga']} goals.")
+
+    # watch list: damage limitation and patchy home sides
+    if pa - ph >= T["damage_places"] and (hr["ppg"] or 0) - (ar["ppg"] or 0) >= T["damage_ppg"]:
+        fire("watch_damage_limitation",
+             f"{away} ({_ord(pa)}, {ar['ppg']} pts a game) visit {home} ({_ord(ph)}, {hr['ppg']}): expect them to sit deep.")
+    if (ph - pa >= T["better_side_places"] and (ar["ppg"] or 0) - (hr["ppg"] or 0) >= T["better_side_ppg"]
+            and hh["p"] >= T["poor_home_min"] and T["patchy_home_ppg_lo"] < (hh["ppg"] or 0) < T["patchy_home_ppg_hi"]
+            and hh["w"] / hh["p"] < T["patchy_home_win_hi"]):
+        fire("watch_patchy_home",
+             f"{away} ({_ord(pa)}) visit {home} ({_ord(ph)}), who are patchy at home: {hh['w']}W {hh['d']}D {hh['l']}L, "
+             f"{hh['ppg']} pts a game. Not a Rule 4 banker; tracked to see if it works anyway.")
 
     # filed rule 4: strong home v compact away defence
     if hh["p"] >= 3 and (hh["ppg"] or 0) >= T["strong_home_ppg"] and da <= T["compact_defence"]:

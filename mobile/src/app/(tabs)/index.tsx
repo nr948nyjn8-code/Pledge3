@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { OddsToggle, useOddsFormat } from '@/lib/oddsFormat';
 import React, { useEffect, useState } from 'react';
 import { syncDiary } from '@/lib/diary';
+import { droppedFamilies, usePlan } from '@/lib/plan';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { OddsSlider } from '@/components/OddsSlider';
@@ -31,12 +32,13 @@ export default function Home() {
   const [err, setErr] = useState<string | null>(null);
   const [rulesOnly, setRulesOnly] = useState(false);
   const rules = useApi(() => api.rules());
+  const [plan] = usePlan();
 
   const build = async () => {
     setBusy(true);
     setErr(null);
     try {
-      const r = await api.auto({ target_odds: target, legs, rules_only: rulesOnly });
+      const r = await api.auto({ target_odds: target, legs, rules_only: rulesOnly, drop_families: droppedFamilies(plan) });
       slip.addMany(
         r.legs.map((l) => ({
           key: legKey(l.fixture_id, l.market, l.selection), fixture_id: l.fixture_id, market: l.market,
@@ -106,6 +108,15 @@ export default function Home() {
             your rules. Coin flips and anything a rule says to leave off stay out.
           </Sub>
         </View>
+
+        <Pressable style={st.howCard} onPress={() => router.push('/plan')}>
+          <Text style={st.howIcon}>✓</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={st.howTitle}>This week's plan</Text>
+            <Text style={st.howSub}>Bankers, ★, safe, medium and the wins-only slip, with your stakes</Text>
+          </View>
+          <Text style={st.howArrow}>→</Text>
+        </Pressable>
 
         {rules.data && <RulesThisWeek data={rules.data} />}
 

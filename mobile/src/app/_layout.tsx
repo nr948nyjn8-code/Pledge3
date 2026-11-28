@@ -32,6 +32,7 @@ export default function RootLayout() {
               <Stack.Screen name="rules" options={{ title: 'Your rules' }} />
               <Stack.Screen name="how" options={{ title: 'How it works' }} />
               <Stack.Screen name="diary" options={{ title: 'Results diary' }} />
+              <Stack.Screen name="plan" options={{ title: 'My plan' }} />
             </Stack>
           </View>
         </View>

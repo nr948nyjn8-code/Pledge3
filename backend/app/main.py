@@ -598,7 +598,7 @@ def odds_view(core: dict) -> dict:
 # ---------------------------------------------------------------- bet-card feed
 @app.get("/api/cards")
 def cards(fixtures: str = "", groups: str = "", min_prob: float = 0.0, sort: str = "chance", days: int = 10,
-          limit: int = 200, rules: bool = False):
+          limit: int = 200, rules: bool = False, drop: str = ""):
     """Bet cards across upcoming fixtures, like a parlay-builder feed.
 
     Each card holds every option and line so the app can switch them without a
@@ -606,6 +606,7 @@ def cards(fixtures: str = "", groups: str = "", min_prob: float = 0.0, sort: str
     """
     want_f = set(filter(None, fixtures.split(",")))
     want_g = set(filter(None, groups.split(",")))
+    dropped = set(filter(None, drop.split(",")))
     out = []
     for f in upcoming(days):
         if want_f and f["id"] not in want_f:
@@ -613,7 +614,7 @@ def cards(fixtures: str = "", groups: str = "", min_prob: float = 0.0, sort: str
         core = match_core(f["id"], extras=bool(want_f) and len(want_f) <= 3)
         meta = fixture_meta(f)
         for fam in FAMILIES:
-            if want_g and fam["group"] not in want_g:
+            if (want_g and fam["group"] not in want_g) or fam["family"] in dropped:
                 continue
             lines = fam["lines"] or [None]
             sels = {}
@@ -942,6 +943,70 @@ def news_brief(core: dict) -> dict:
     }
 
 
+# ---------------------------------------------------------------- weekly plan (Andre's format)
+FAMILY_OF = {}
+for _fam in FAMILIES:
+    for _line in _fam["lines"] or [None]:
+        FAMILY_OF[_fam["market"](_line)] = _fam["family"]
+
+
+@app.get("/api/plan")
+def weekly_plan(days: int = 7, drop: str = "", number_one: str = ""):
+    """This week's picks in Andre's format: bankers, ★ games, safe picks, medium picks and the wins-only slip.
+
+    Coin flips and "leave off" picks never appear, dropped markets are skipped, and picks involving a team on his
+    Number One list are marked."""
+    dropped = set(filter(None, drop.split(",")))
+    no1 = set(filter(None, number_one.split(",")))
+    out = {"bankers": [], "stars": [], "safe": [], "medium": [], "wins_only": []}
+    for f in upcoming(days):
+        core = match_core(f["id"])
+        meta = fixture_meta(f)
+
+        def pick(mk, sel, tier_reason=""):
+            info = selection_info(core, mk, sel)
+            return {"fixture": meta, "market": mk, "selection": sel, "label": info["label"],
+                    "market_name": info["market_name"], "model_prob": info["model_prob"], "best": info.get("best"),
+                    "confidence": info["confidence"], "rules": info["rules"], "reason": tier_reason,
+                    "number_one": bool(no1 & {f["home"], f["away"]})}
+
+        def ok(mk, sel):
+            if FAMILY_OF.get(mk) in dropped:
+                return False
+            return not any(t["against"] for t in rules_mod.annotate(core["rules"], mk, sel))
+
+        seen = set()
+        for r in core["rules"]:
+            if r["tier"] == "banker":
+                for mk, sel in r["picks"]:
+                    if ok(mk, sel) and (mk, sel) not in seen:
+                        seen.add((mk, sel))
+                        out["bankers"].append(pick(mk, sel, r["title"]))
+            if r["id"] == "star" and r.get("side"):
+                sel = "home_draw" if r["side"] == "home" else "draw_away"
+                if ok("double_chance", sel):
+                    out["stars"].append(pick("double_chance", sel, r["text"]))
+        cands = []
+        for mk in DETAIL_MARKETS:
+            for sel in PRED[mk]:
+                if (mk, sel) in seen or not ok(mk, sel):
+                    continue
+                info = selection_info(core, mk, sel)
+                if info["confidence"]["level"] == "weak" or not info.get("best") or info["best"]["price"] < 1.2:
+                    continue
+                cands.append((info["model_prob"], info["confidence"]["for"] - info["confidence"]["against"], mk, sel))
+        safe = sorted((c for c in cands if c[0] >= 0.72), key=lambda c: (-c[1], -c[0]))[:1]
+        medium = sorted((c for c in cands if 0.55 <= c[0] < 0.72), key=lambda c: (-c[1], -c[0]))[:1]
+        out["safe"] += [pick(c[2], c[3]) for c in safe]
+        out["medium"] += [pick(c[2], c[3]) for c in medium]
+        wins = sorted((c for c in cands if c[2] == "1x2" and c[3] != "draw" and c[0] >= 0.5), key=lambda c: -c[0])[:1]
+        out["wins_only"] += [pick(c[2], c[3]) for c in wins]
+    for k in ("safe", "medium", "wins_only"):
+        out[k].sort(key=lambda x: (not x["number_one"], -x["confidence"]["for"], -x["model_prob"]))
+        out[k] = out[k][:6]
+    return out
+
+
 # ---------------------------------------------------------------- results diary
 @app.get("/api/diary/suggestions")
 def diary_suggestions(days: int = 7):
@@ -1028,6 +1093,7 @@ class AutoReq(BaseModel):
     groups: list[str] = []
     min_prob: float = 0.0
     rules_only: bool = False
+    drop_families: list[str] = []   # markets Andre has dropped (from My plan)
 
 
 @app.post("/api/slip/auto")
@@ -1039,7 +1105,7 @@ def slip_auto(req: AutoReq):
     """
     k = max(1, min(req.legs, 10))
     per_leg = max(1.05, req.target_odds) ** (1 / k)
-    fams = [f for f in FAMILIES if not req.groups or f["group"] in req.groups]
+    fams = [f for f in FAMILIES if (not req.groups or f["group"] in req.groups) and f["family"] not in req.drop_families]
     best_per_fixture = []
     for f in upcoming(req.days):
         if req.fixtures and f["id"] not in req.fixtures:

@@ -115,6 +115,16 @@ played, home and away records, rest days and cup/European fixtures (from ESPN wh
 
 Momentum and rest feed the model with sizes taken from that backtest. Both turned out small, so the nudges are small.
 
+### This week's plan and My plan
+
+Home has a "This week's plan" card that opens the plan in Andre's format (`GET /api/plan`): bankers, ★ games,
+one safe pick (72%+) and one medium pick (55 to 72%) per game, and a wins-only slip (straight wins, 50%+). Coin
+flips and leave-off picks never appear. "Edit my plan" holds his basics on the phone: stakes per tier, free bets,
+when he analyses, his Number One teams (their games go first, marked ①) and the markets he has dropped (hidden in
+Games, the plan and Build slip). The watch list also tracks damage-limitation away sides (Under 3.5) and better
+sides away at patchy home sides (away or draw); both are backtested like every other rule. The Results diary has
+a round review where each loss is tagged "style" or "bad luck".
+
 ## Live scores
 
 - **ESPN's public feed** (no key) gives scores, events, stats and line-ups. It is unofficial, so it can change

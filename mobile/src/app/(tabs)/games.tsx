@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BetCard } from '@/components/BetCard';
 import { Chip, Crest, ErrorView, Loading, Sub } from '@/components/ui';
 import { api } from '@/lib/api';
+import { droppedFamilies, usePlan } from '@/lib/plan';
 import { useSlip } from '@/lib/slip';
 import { useApi } from '@/lib/useApi';
 import { C } from '@/lib/theme';
@@ -31,6 +32,7 @@ export default function Games() {
   const [favOnly, setFavOnly] = useState(false);
   const [rulesOnly, setRulesOnly] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
+  const [plan] = usePlan();
 
   // arriving from Home with a game or market chosen
   useEffect(() => {
@@ -40,7 +42,7 @@ export default function Games() {
   }, [params.fixture, params.group, params.rules]);
 
   const fx = useApi(() => api.fixtures(10));
-  const q = useApi(() => api.cards({ fixtures, groups, min_prob: minProb, sort, rules: rulesOnly }), [fixtures.join(), groups.join(), minProb, sort, rulesOnly]);
+  const q = useApi(() => api.cards({ fixtures, groups, min_prob: minProb, sort, rules: rulesOnly, drop: droppedFamilies(plan) }), [fixtures.join(), groups.join(), minProb, sort, rulesOnly, plan.dropped.join()]);
 
   const cards = useMemo(
     () => (q.data?.cards ?? []).filter((c) => !favOnly || slip.favourites.includes(c.id)),

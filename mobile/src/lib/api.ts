@@ -271,7 +271,13 @@ export type PricedSlip = {
   verdict?: Verdict;
 };
 
-export type CardQuery = { fixtures?: string[]; groups?: string[]; min_prob?: number; sort?: string; days?: number; rules?: boolean };
+export type CardQuery = { fixtures?: string[]; groups?: string[]; min_prob?: number; sort?: string; days?: number; rules?: boolean; drop?: string[] };
+
+export type PlanPick = {
+  fixture: FixtureMeta; market: string; selection: string; label: string; market_name: string; model_prob: number;
+  best?: { book: string; title: string; price: number } | null; confidence: Confidence; reason: string; number_one: boolean;
+};
+export type WeekPlan = { bankers: PlanPick[]; stars: PlanPick[]; safe: PlanPick[]; medium: PlanPick[]; wins_only: PlanPick[] };
 
 export const api = {
   status: () => req<Status>('/api/status'),
@@ -292,6 +298,7 @@ export const api = {
     p.set('sort', q.sort ?? 'chance');
     p.set('days', String(q.days ?? 10));
     if (q.rules) p.set('rules', 'true');
+    if (q.drop?.length) p.set('drop', q.drop.join(','));
     return req<{ groups: string[]; cards: BetCardData[] }>(`/api/cards?${p}`);
   },
   live: () => req<LiveList>('/api/live'),
@@ -303,6 +310,8 @@ export const api = {
   analyse: (legs: LegIn[], stake?: number) =>
     req<PricedSlip>('/api/slip/analyse', { method: 'POST', body: JSON.stringify({ legs, stake }) }),
   rules: () => req<RulesPage>('/api/rules'),
-  auto: (body: { target_odds: number; legs: number; fixtures?: string[]; groups?: string[]; min_prob?: number; rules_only?: boolean }) =>
+  plan: (q: { days?: number; drop?: string[]; number_one?: string[] } = {}) =>
+    req<WeekPlan>(`/api/plan?days=${q.days ?? 7}&drop=${encodeURIComponent((q.drop ?? []).join(','))}&number_one=${encodeURIComponent((q.number_one ?? []).join(','))}`),
+  auto: (body: { target_odds: number; legs: number; fixtures?: string[]; groups?: string[]; min_prob?: number; rules_only?: boolean; drop_families?: string[] }) =>
     req<PricedSlip>('/api/slip/auto', { method: 'POST', body: JSON.stringify(body) }),
 };
