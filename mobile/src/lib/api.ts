@@ -71,8 +71,18 @@ export type AiNews = {
   rule_checks: { rule: string; tone: 'supports' | 'against' | 'info'; text: string }[];
   sources: { url: string; title: string }[];
 };
+export type Fatigue = {
+  level: 'none' | 'unknown' | 'heavy' | 'rotated' | 'normal' | 'rested_enough';
+  att_mult: number; def_mult: number;
+  last: { date: string; comp: string; opp: string | null; venue: 'H' | 'A' | null; days: number; score: { home: number | null; away: number | null } | null; lineups: boolean } | null;
+  next: { date: string; comp: string; opp: string | null; days: number } | null;
+  heavy: { player: string; pos: string; minutes: number }[];
+  rested: { player: string; pos: string; minutes: number }[];
+  rotation_risk: string[];
+};
 export type MatchNews = {
   enabled: boolean;
+  fatigue?: Record<'home' | 'away', Fatigue>;
   flags: NewsFlag[];
   availability: Record<'home' | 'away', { absences: Absence[]; att_mult: number; def_mult: number; known: boolean }>;
   headlines: Record<'home' | 'away', Headline[] | null>;

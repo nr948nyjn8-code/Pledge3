@@ -551,7 +551,8 @@ def sync_other_comps(today: date, force: bool = False) -> int | None:
             for ev in r.json().get("events", []):
                 g = espn_game(ev)
                 if g.get("kickoff"):
-                    rows.append({"date": g["kickoff"][:10], "home": g["home"], "away": g["away"], "comp": name})
+                    rows.append({"date": g["kickoff"][:10], "home": g["home"], "away": g["away"], "comp": name,
+                                 "code": code, "id": g["source_id"], "state": g["state"], "score": g["score"]})
         except Exception:  # noqa: BLE001
             continue
     if not rows:
@@ -571,6 +572,7 @@ def load_other_comps() -> dict[str, list[dict]]:
         return {}
     out: dict[str, list[dict]] = {}
     for r in rows:
-        for t in (r["home"], r["away"]):
-            out.setdefault(t, []).append({"date": r["date"], "comp": r["comp"]})
+        for t, opp, venue in ((r["home"], r["away"], "H"), (r["away"], r["home"], "A")):
+            out.setdefault(t, []).append({"date": r["date"], "comp": r["comp"], "opp": opp, "venue": venue,
+                                          "code": r.get("code"), "id": r.get("id"), "score": r.get("score")})
     return out

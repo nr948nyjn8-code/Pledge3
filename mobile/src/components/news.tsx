@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, H, Sub } from '@/components/ui';
-import { api, Absence, AiNews, MatchDetail, MatchNews } from '@/lib/api';
+import { api, Absence, AiNews, Fatigue, MatchDetail, MatchNews } from '@/lib/api';
 import { C, pct } from '@/lib/theme';
 
 const LEVEL_COL = { big: C.red, medium: C.amber, small: C.sub } as const;
@@ -58,6 +58,7 @@ export function NewsTab({ m }: { m: MatchDetail }) {
       {(['home', 'away'] as const).map((s) => (
         <Card key={s} style={{ gap: 10 }}>
           <H>{name[s]}</H>
+          {n.fatigue?.[s] && <Legs f={n.fatigue[s]} />}
           <Text style={st.label}>WHO'S MISSING</Text>
           {n.availability[s].absences.length
             ? n.availability[s].absences.map((a) => <AbsenceRow key={a.player} a={a} />)
@@ -88,6 +89,11 @@ export function NewsTab({ m }: { m: MatchDetail }) {
           other side's. Older injuries count less because recent results already show them. The nudges are capped
           (at most 20% down, 12% up) and are estimates: there is no free record of past absences to backtest them.
         </Sub>
+        <Sub>Champions League, Europa League, Conference League, FA Cup and League Cup games: the app reads who played
+          (ESPN line-ups) and counts the regulars on a full shift. If most played 70+ minutes 3 days or fewer
+          before, their goals go down 3% and the opponent's up 2%, on top of the model's own rest effect. If the
+          manager rested most of them, the first team counts as fresh. A big game straight after is flagged as a
+          rotation risk.</Sub>
         <Sub>Your rules still fire on the stats alone. News only adds notes saying where it backs a rule up or argues
           against it, and fires two of your items automatically: missing main striker and new-manager lift.</Sub>
         <Text style={st.meta}>
@@ -118,6 +124,44 @@ function Moved({ n }: { n: MatchNews }) {
           </View>
         );
       })}
+    </View>
+  );
+}
+
+const LEVEL_TEXT: Record<Fatigue['level'], [string, string]> = {
+  heavy: ['HEAVY LEGS', C.red], rotated: ['ROTATED, FRESH', C.green], normal: ['SHORT REST', C.amber],
+  rested_enough: ['RESTED ENOUGH', C.sub], unknown: ['LINE-UPS NOT IN YET', C.sub], none: ['', C.sub],
+};
+
+/** Midweek cup/European game: who played the full game, who was rested, and the next big game. */
+function Legs({ f }: { f: Fatigue }) {
+  if (!f.last && !f.next) return null;
+  const [lvl, col] = LEVEL_TEXT[f.level];
+  const sc = f.last?.score;
+  const res = sc && sc.home != null && sc.away != null
+    ? (() => { const [us, them] = f.last!.venue === 'H' ? [sc.home!, sc.away!] : [sc.away!, sc.home!]; return ` ${us > them ? 'W' : us < them ? 'L' : 'D'} ${us}-${them}`; })()
+    : '';
+  return (
+    <View style={{ gap: 4, marginBottom: 6 }}>
+      <Text style={st.label}>EUROPE AND CUPS</Text>
+      {f.last && (
+        <>
+          <View style={st.row}>
+            <Text style={[st.text, { flex: 1 }]}>
+              {f.last.comp} {f.last.venue === 'H' ? 'v' : 'at'} {f.last.opp}{res} · {f.last.days} days before
+            </Text>
+            {!!lvl && <Text style={[st.tag, { color: col, borderColor: col }]}>{lvl}</Text>}
+          </View>
+          {!!f.heavy.length && <Text style={st.meta}>Played 70+ min: {f.heavy.map((h) => `${h.player} ${h.minutes}'`).join(', ')}</Text>}
+          {!!f.rested.length && <Text style={st.meta}>Rested: {f.rested.map((h) => `${h.player}${h.minutes ? ` ${h.minutes}'` : ''}`).join(', ')}</Text>}
+          {f.level === 'heavy' && <Text style={[st.meta, { color: C.amber }]}>May be rested here: {f.rotation_risk.slice(0, 6).join(', ')}</Text>}
+        </>
+      )}
+      {f.next && (
+        <Text style={[st.meta, { color: C.amber }]}>
+          Next: {f.next.comp} v {f.next.opp} in {f.next.days} days, so the manager may rotate for this one.
+        </Text>
+      )}
     </View>
   );
 }

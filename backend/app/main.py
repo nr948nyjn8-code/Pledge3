@@ -149,7 +149,8 @@ def match_core(fid: str, extras: bool = False) -> dict:
     probs_stats = e.markets(lh0, la0)
     # real-life context: team news nudges expected goals a little (never the rules)
     form = pat.get("form", {})
-    mn = news_mod.match_news(f, {s: (form.get(s) or {}).get("rest") for s in ("home", "away")}, with_headlines=extras)
+    mn = news_mod.match_news(f, {s: (form.get(s) or {}).get("rest") for s in ("home", "away")}, with_headlines=extras,
+                             extra={"home": e.extra.get(f["home"]), "away": e.extra.get(f["away"])})
     adj = mn["adjust"]
     lh, la = (lh0 * adj["home"], la0 * adj["away"]) if adj["applied"] else (lh0, la0)
     probs = e.markets(lh, la) if (lh, la) != (lh0, la0) else probs_stats
@@ -273,13 +274,17 @@ def _startup_sync() -> None:
         today = engine().today
         n = live.sync_results(date(CURRENT_SEASON, 8, 1), today)
         k = live.sync_other_comps(today)
-        if news_mod.enabled():
-            news_mod.warm_headlines(sorted({t for f in _state["fixtures"].values() for t in (f["home"], f["away"])}))
         if n:
             rebuild_data()
         if n or k:
             load()
             print(f"live feed: {n or 0} results this season, {k or 0} cup/European games; model reloaded")
+        if news_mod.enabled():
+            from . import fatigue
+            teams = {t for f in _state["fixtures"].values() for t in (f["home"], f["away"])}
+            if fatigue.warm(engine().extra, teams, today):
+                _state["detail"] = {}
+            news_mod.warm_headlines(sorted(teams))
     except Exception as e:  # noqa: BLE001
         print("results sync failed:", e)
 
@@ -358,6 +363,7 @@ def news_view(core: dict) -> dict:
     return {
         "enabled": True, "flags": mn["flags"], "availability": mn["availability"], "headlines": mn["headlines"],
         "adjust": {**mn["adjust"], "xg_stats": core["xg_stats"], "xg": core["xg"]}, "moved": moved,
+        "fatigue": mn.get("fatigue"),
         "sources": mn["sources"], "ai": news_mod.ai_cached(f["id"]), "ai_available": agents.enabled(),
         "thresholds": news_mod.NEWS_T,
     }

@@ -28,7 +28,11 @@ Stats-only apps miss what happened this week. PL Edge reads the news on top of t
   player matters this season (share of the team's expected goals and assists, share of starts).
 - **Headlines** from BBC Sport team feeds and Google News (free, no key), tagged: manager change, injury,
   suspension, return, off-field trouble.
-- **Fixture congestion**: rest days and cup or European games either side.
+- **Europe and cup fatigue**: for Champions League, Europa League, Conference League, FA Cup and League Cup games,
+  the app reads who actually played (ESPN line-ups and substitutions). If most regulars played 70+ minutes 3 days or
+  fewer before, it flags heavy legs and who may be rested (their goals -3%, opponent +2%, on top of the model's rest
+  effect). If the manager rotated midweek, the first team counts as fresh. A big game straight after is flagged as a
+  rotation risk. Sizes in `FATIGUE_T` in `backend/app/fatigue.py`.
 - **AI news reader** (needs `ANTHROPIC_API_KEY`): on a match's News tab, *Read the latest news* has Claude search
   the web for confirmed team news, line-ups, manager news, rotation and motivation, and say where it backs up or
   argues against your rules. Cached for 3 hours per match, so it only costs when you tap it.

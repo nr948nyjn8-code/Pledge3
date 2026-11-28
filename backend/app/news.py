@@ -41,6 +41,7 @@ from xml.etree import ElementTree
 
 import httpx
 
+from . import fatigue
 from .teams import canon
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -415,8 +416,11 @@ def applies(fixture: dict, data: dict | None) -> bool:
     return fixture["date"] <= end.date().isoformat()
 
 
-def match_news(fixture: dict, rest: dict | None = None, with_headlines: bool = False) -> dict:
-    """Everything newsworthy about one match. rest: {"home": rest_info, "away": rest_info}."""
+def match_news(fixture: dict, rest: dict | None = None, with_headlines: bool = False,
+               extra: dict | None = None) -> dict:
+    """Everything newsworthy about one match.
+
+    rest: {"home": rest_info, "away": rest_info}; extra: {"home": [cup/European games], "away": [...]}."""
     if not enabled():
         return {"enabled": False, "adjust": {"home": 1.0, "away": 1.0, "applied": False}, "flags": []}
     h, a = fixture["home"], fixture["away"]
@@ -430,6 +434,13 @@ def match_news(fixture: dict, rest: dict | None = None, with_headlines: bool = F
               for s in ("home", "away")}
     mult_h = av["home"]["att_mult"] * av["away"]["def_mult"] if live else 1.0
     mult_a = av["away"]["att_mult"] * av["home"]["def_mult"] if live else 1.0
+    # fatigue and rotation from cup/European games: who actually played midweek
+    fat = {}
+    for s_, t_ in (("home", h), ("away", a)):
+        squad = (data or {}).get("teams", {}).get(t_)
+        fat[s_] = fatigue.team_load(t_, fixture["date"], (extra or {}).get(s_), squad, fetch=with_headlines)
+    mult_h *= fat["home"]["att_mult"] * fat["away"]["def_mult"]
+    mult_a *= fat["away"]["att_mult"] * fat["home"]["def_mult"]
     flags = []
     names = {"home": h, "away": a}
     for s in ("home", "away"):
@@ -459,27 +470,64 @@ def match_news(fixture: dict, rest: dict | None = None, with_headlines: bool = F
             if "off_field" in hd["tags"] and (hd["age_days"] or 0) <= NT["headline_days"]:
                 flags.append({"side": s, "kind": "off_field", "level": "small", "text": f"{t}: \"{hd['title']}\""})
                 break
-        r = (rest or {}).get(s) or {}
-        if r.get("days") is not None and r["days"] <= 3:
-            flags.append({"side": s, "kind": "congestion", "level": "small",
-                          "text": f"{t} played {r.get('last_comp') or 'a game'} {r['days']} days earlier "
-                                  f"({r.get('games_8d', 0)} games in 8 days)."})
-        nx = r.get("next_extra")
-        if nx and nx.get("days") is not None and nx["days"] <= 3:
-            flags.append({"side": s, "kind": "congestion", "level": "small",
-                          "text": f"{t} play {nx['comp']} {nx['days']} days later: rotation risk."})
+        flags += fatigue_flags(s, t, fat[s], (rest or {}).get(s) or {})
     return {
         "enabled": True,
         "availability": av, "headlines": heads, "manager": mgr,
         "adjust": {"home": round(mult_h, 3), "away": round(mult_a, 3), "applied": live and adjust_enabled(),
                    "in_window": live,
                    "note": None if live else "Injury news is for the next round only, so it isn't weighed for this game yet."},
-        "flags": flags,
+        "flags": flags, "fatigue": fat,
         "sources": {"fpl": bool(data), "fpl_updated": data["updated"] if data else None,
                     "fpl_error": None if data else health.get("fpl_error"),
                     "headlines": with_headlines, "headlines_error": health.get("headlines_error") if with_headlines else None},
         "ai": ai_cached(fixture["id"]),
     }
+
+
+def _score(sc: dict | None, venue: str | None) -> str:
+    if not sc or sc.get("home") is None:
+        return ""
+    us, them = (sc["home"], sc["away"]) if venue == "H" else (sc["away"], sc["home"])
+    return f" ({'won' if us > them else 'lost' if us < them else 'drew'} {us}-{them})"
+
+
+def fatigue_flags(s: str, t: str, f: dict, r: dict) -> list[dict]:
+    out = []
+    last, nxt = f.get("last"), f.get("next")
+    if last:
+        game = f"{last['comp']} {'at home to' if last.get('venue') == 'H' else 'away at'} {last.get('opp')}{_score(last.get('score'), last.get('venue'))} {last['days']} days before"
+        if f["level"] == "heavy":
+            out.append({"side": s, "kind": "fatigue", "level": "medium",
+                        "text": f"{t} heavy legs: {len(f['heavy'])} regulars played 70+ minutes in the {game}. "
+                                f"Rotation risk for " + ", ".join(f["rotation_risk"][:6]) + "."})
+        elif f["level"] == "rotated":
+            out.append({"side": s, "kind": "fatigue", "level": "medium",
+                        "text": f"{t} rotated for the {game}: rested " + ", ".join(x["player"] for x in f["rested"][:6])
+                                + ". Their first team should be fresh."})
+        elif last["days"] <= FAT_SHORT:
+            extra = ""
+            if f["heavy"]:
+                extra = f" Full shifts: {', '.join(x['player'] for x in f['heavy'][:5])}."
+            if f["rested"]:
+                extra += f" Rested: {', '.join(x['player'] for x in f['rested'][:5])}."
+            if not last.get("lineups"):
+                extra = " Line-ups not available yet."
+            out.append({"side": s, "kind": "congestion", "level": "small",
+                        "text": f"{t} played the {game} ({r.get('games_8d', 0) or 'several'} games in 8 days).{extra}"})
+    elif r.get("days") is not None and r["days"] <= FAT_SHORT:
+        out.append({"side": s, "kind": "congestion", "level": "small",
+                    "text": f"{t} played {r.get('last_comp') or 'a game'} {r['days']} days earlier "
+                            f"({r.get('games_8d', 0)} games in 8 days)."})
+    if nxt:
+        big = nxt["comp"] in ("Champions League", "Europa League", "Conference League")
+        out.append({"side": s, "kind": "rotation", "level": "medium" if big else "small",
+                    "text": f"{t} play {nxt['comp']} v {nxt.get('opp')} {nxt['days']} days later: "
+                            f"rotation risk, the manager may rest players here."})
+    return out
+
+
+FAT_SHORT = fatigue.FT["short_rest"]
 
 
 # ---------------------------------------------------------------- news vs Andre's rules
@@ -528,6 +576,20 @@ def rule_notes(rule: dict, mn: dict, fixture: dict) -> list[dict]:
         s = rule["side"]
         if av[s]["att_mult"] <= 0.92 or av[s]["def_mult"] >= 1.05:
             note("against", f"{names[s]}, the side the style favours, have key players out.")
+    fat = mn.get("fatigue") or {}
+    tired = {s for s in ("home", "away") if (fat.get(s) or {}).get("level") == "heavy"}
+    rot_next = {s for s in ("home", "away") if (fat.get(s) or {}).get("next")}
+    if rid == "banker_rule4":
+        if "away" in tired or "away" in rot_next:
+            note("against", f"{names['away']} have " + ("heavy legs from midweek" if "away" in tired else
+                            f"{fat['away']['next']['comp']} in {fat['away']['next']['days']} days") + ": they may rotate.")
+        if "home" in tired:
+            note("supports", f"{names['home']} are tired from midweek too.")
+    if rid in GOALS_OVER:
+        for s in tired:
+            note("against", f"{names[s]} have heavy legs from midweek: a little less attacking punch.")
+    if rid == "star" and rule.get("side") in tired:
+        note("against", f"{names[rule['side']]} played a full-strength team midweek.")
     if rid == "coin_flip":
         diff = (av["home"]["att_mult"] / av["home"]["def_mult"]) - (av["away"]["att_mult"] / av["away"]["def_mult"])
         if abs(diff) >= 0.08:

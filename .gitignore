@@ -9,3 +9,5 @@ backend/data/synopses.json
 backend/data/rules_backtest.json
 backend/web/
 backend/data/news_ai.json
+backend/data/lineups_cache.json
+backend/data/raw/other_comps.json
