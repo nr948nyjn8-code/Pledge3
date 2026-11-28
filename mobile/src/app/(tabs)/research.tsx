@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useOddsFormat } from '@/lib/oddsFormat';
 import React, { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Crest, ErrorView, Loading, Pill, ProbBar, Segmented, Sub } from '@/components/ui';
@@ -33,6 +34,7 @@ function Matches() {
 }
 
 function Preview({ f }: { f: Fixture }) {
+  useOddsFormat();
   return (
     <Pressable onPress={() => router.push(`/match/${encodeURIComponent(f.id)}`)} style={st.card}>
       <View style={st.row}>

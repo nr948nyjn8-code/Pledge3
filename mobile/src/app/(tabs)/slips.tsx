@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useOddsFormat } from '@/lib/oddsFormat';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { RuleChips } from '@/components/rules';
@@ -8,6 +9,7 @@ import { SlipLeg, toLegIn, useSlip } from '@/lib/slip';
 import { C, edgeColour, odds, pct, probColour, VERDICT_COLOUR } from '@/lib/theme';
 
 export default function Slips() {
+  useOddsFormat();
   const slip = useSlip();
   const [priced, setPriced] = useState<PricedSlip | null>(null);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
@@ -149,6 +151,7 @@ export default function Slips() {
 }
 
 function LegCard({ leg, priced, verdict }: { leg: SlipLeg; priced?: PricedLeg; verdict?: Verdict['picks'][number] }) {
+  useOddsFormat();
   const slip = useSlip();
   const [open, setOpen] = useState(false);
   const [why, setWhy] = useState(false);
@@ -255,6 +258,7 @@ function Stat({ top, label, colour = C.ink }: { top: string; label: string; colo
 }
 
 function Summary({ p }: { p: PricedSlip }) {
+  useOddsFormat();
   const c = p.combined;
   return (
     <Card>

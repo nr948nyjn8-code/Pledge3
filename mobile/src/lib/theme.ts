@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { getCurrentFormat, toFraction } from './oddsFmt';
 
 export const C = {
   bg: '#07090B',
@@ -23,7 +24,11 @@ export const C = {
 export const font = Platform.select({ web: 'Inter, system-ui, -apple-system, Segoe UI, sans-serif', default: undefined });
 
 export const pct = (p?: number | null, dp = 0) => (p == null ? '–' : `${(p * 100).toFixed(dp)}%`);
-export const odds = (o?: number | null) => (o == null ? '–' : o.toFixed(2));
+// Shows a price in the format picked on Home (decimal 2.50 or fraction 6/4).
+export const odds = (o?: number | null) => {
+  if (o == null) return '–';
+  return getCurrentFormat() === 'fraction' ? toFraction(o) : o.toFixed(2);
+};
 export const probColour = (p: number) => (p >= 0.65 ? C.green : p >= 0.45 ? C.amber : C.red);
 export const edgeColour = (e?: number | null) => (e == null ? C.sub : e >= 3 ? C.green : e >= 0 ? C.sub : C.red);
 export const VERDICT_COLOUR: Record<string, string> = { back: C.green, lean: C.amber, avoid: C.red };

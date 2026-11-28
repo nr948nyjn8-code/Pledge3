@@ -1,6 +1,7 @@
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, View } from 'react-native';
+import { OddsFormatProvider } from '@/lib/oddsFormat';
 import { SlipProvider } from '@/lib/slip';
 import { C } from '@/lib/theme';
 
@@ -9,6 +10,7 @@ const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: C.bg, c
 export default function RootLayout() {
   return (
     <ThemeProvider value={theme}>
+      <OddsFormatProvider>
       <SlipProvider>
         <StatusBar style="light" />
         {/* on a desktop browser keep the phone-width column centred */}
@@ -32,6 +34,7 @@ export default function RootLayout() {
           </View>
         </View>
       </SlipProvider>
+      </OddsFormatProvider>
     </ThemeProvider>
   );
 }

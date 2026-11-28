@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useOddsFormat } from '@/lib/oddsFormat';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { BetCardData, Selection } from '@/lib/api';
 import { legKey, useSlip } from '@/lib/slip';
@@ -13,6 +14,7 @@ function splitKey(k: string) {
 
 /** One market for one match: pick the side and line, see the numbers, add to slip. */
 export function BetCard({ card, showFixture = true }: { card: BetCardData; showFixture?: boolean }) {
+  useOddsFormat();
   const slip = useSlip();
   const d = splitKey(card.default);
   const lineOf = (market: string) =>

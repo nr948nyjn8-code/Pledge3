@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { OddsToggle, useOddsFormat } from '@/lib/oddsFormat';
 import React, { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,7 +9,7 @@ import { TIER_COLOUR } from '@/components/rules';
 import { api, RulesPage } from '@/lib/api';
 import { legKey, useSlip } from '@/lib/slip';
 import { useApi } from '@/lib/useApi';
-import { C } from '@/lib/theme';
+import { C, odds } from '@/lib/theme';
 
 const GROUPS = [
   { key: 'Result', label: 'Match result' },
@@ -18,6 +19,7 @@ const GROUPS = [
 ];
 
 export default function Home() {
+  useOddsFormat();
   const fx = useApi(() => api.fixtures(10));
   const status = useApi(() => api.status());
   const slip = useSlip();
@@ -66,6 +68,7 @@ export default function Home() {
             </View>
           )}
         </View>
+        <OddsToggle />
 
         <View style={st.panel}>
           <Text style={st.panelTitle}>Set slip odds</Text>
@@ -89,7 +92,7 @@ export default function Home() {
           </Pressable>
           {err && <Text style={st.err}>{err}</Text>}
           <Sub style={{ textAlign: 'center', marginTop: 10 }}>
-            Picks one leg per match, priced near {(target ** (1 / legs)).toFixed(2)} each, favouring the model's best value and
+            Picks one leg per match, priced near {odds(target ** (1 / legs))} each, favouring the model's best value and
             your rules. Coin flips and anything a rule says to leave off stay out.
           </Sub>
         </View>
@@ -134,6 +137,7 @@ export default function Home() {
 }
 
 function RulesThisWeek({ data }: { data: RulesPage }) {
+  useOddsFormat();
   const fired = data.rules
     .filter((r) => ['banker', 'star', 'rule', 'watch'].includes(r.tier))
     .flatMap((r) => r.upcoming.map((u) => ({ r, u })))
@@ -151,7 +155,7 @@ function RulesThisWeek({ data }: { data: RulesPage }) {
           <View style={{ flex: 1 }}>
             <Text style={st.ruleMatch}>{u.fixture.home.short} v {u.fixture.away.short} · {r.title}</Text>
             <Text style={st.rulePick} numberOfLines={1}>
-              {u.picks.map((p) => `${p.label} ${p.best ? p.best.price.toFixed(2) : ''}`).join(' · ') || u.text}
+              {u.picks.map((p) => `${p.label} ${p.best ? odds(p.best.price) : ''}`).join(' · ') || u.text}
             </Text>
           </View>
         </Pressable>

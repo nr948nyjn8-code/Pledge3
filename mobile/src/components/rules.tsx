@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useOddsFormat } from '@/lib/oddsFormat';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { HitRec, NewsNote, RuleFired, RuleLeg, RuleTag, RuleTier } from '@/lib/api';
@@ -34,6 +35,7 @@ export function recText(r?: HitRec | null) {
 
 /** One fired rule, with its suggested bets (tap to add) and both records. */
 export function RuleBlock({ r, match, fixtureId }: { r: RuleFired; match: string; fixtureId: string }) {
+  useOddsFormat();
   const slip = useSlip();
   const col = TIER_COLOUR[r.tier];
   const add = (l: RuleLeg) => {
