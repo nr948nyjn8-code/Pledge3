@@ -1,0 +1,17 @@
+# Render blueprint: New > Blueprint, pick this repo. Free plan sleeps after 15 min idle (first open then takes ~1 min).
+services:
+  - type: web
+    name: pl-edge
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: APP_PASSWORD
+        sync: false
+      - key: ODDS_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: FOOTBALL_DATA_KEY
+        sync: false
