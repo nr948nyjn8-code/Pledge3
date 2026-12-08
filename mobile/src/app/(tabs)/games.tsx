@@ -4,7 +4,8 @@ import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BetCard } from '@/components/BetCard';
 import { Chip, Crest, ErrorView, Loading, Sub } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, type BetCardData } from '@/lib/api';
+import { CompSwitch } from '@/lib/competition';
 import { droppedFamilies, usePlan } from '@/lib/plan';
 import { useSlip } from '@/lib/slip';
 import { useApi } from '@/lib/useApi';
@@ -21,6 +22,10 @@ const SORTS = [
 const GROUPS = ['Result', 'Goals', 'Team goals', 'Defence'];
 
 type Panel = null | 'games' | 'markets' | 'chance' | 'sort';
+
+// defined once (not inside the screen) so the list can skip redrawing cards that did not change
+const keyOf = (c: BetCardData) => `${c.id}|${c.default}`;
+const renderCard = ({ item }: { item: BetCardData }) => <BetCard card={item} />;
 
 export default function Games() {
   const params = useLocalSearchParams<{ fixture?: string; group?: string; rules?: string }>();
@@ -57,6 +62,7 @@ export default function Games() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={['top']}>
+      <View style={{ paddingHorizontal: 12, paddingTop: 8 }}><CompSwitch /></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.filters} style={{ flexGrow: 0 }}>
         <Chip label="Bankers" active={ruleFilter === 'banker'} onPress={() => pickRule('banker')} />
         <Chip label="★ picks" active={ruleFilter === 'star'} onPress={() => pickRule('star')} />
@@ -114,9 +120,12 @@ export default function Games() {
       ) : (
         <FlatList
           data={cards}
-          keyExtractor={(c) => `${c.id}|${c.default}`}
+          keyExtractor={keyOf}
           contentContainerStyle={{ padding: 12, gap: 12, paddingBottom: 40 }}
-          renderItem={({ item }) => <BetCard card={item} />}
+          renderItem={renderCard}
+          maxToRenderPerBatch={6}
+          windowSize={7}
+          removeClippedSubviews
           ListEmptyComponent={<Sub style={{ textAlign: 'center', marginTop: 40 }}>{ruleFilter === 'banker' ? 'No bankers on these games yet. Bankers are under 4.5 in both-need-it games and Rule 4.' : ruleFilter === 'star' ? 'No ★ games right now.' : rulesOnly ? 'None of your rules fire on these games. Try a lower chance or more games.' : 'No bets match these filters. Try a lower chance or more markets.'}</Sub>}
           initialNumToRender={6}
         />

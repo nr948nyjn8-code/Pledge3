@@ -95,7 +95,31 @@ def canon(name: str) -> str:
     return ALIASES.get(name, name)
 
 
+_ucl_teams: dict | None = None
+
+
+def _ucl_meta(name: str) -> dict | None:
+    """ESPN's short code and colour for European clubs (data/ucl/teams.json), loaded once."""
+    global _ucl_teams
+    if _ucl_teams is None:
+        import json
+        from pathlib import Path
+        p = Path(__file__).resolve().parent.parent / "data" / "ucl" / "teams.json"
+        try:
+            _ucl_teams = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _ucl_teams = {}
+    return _ucl_teams.get(name)
+
+
 def team_meta(name: str) -> dict:
+    if name not in SHORT:
+        from . import comp as comp_mod
+        if not comp_mod.is_pl() and (u := _ucl_meta(name)):
+            colour = u.get("colour") or "#555555"
+            if colour.lower() in ("#ffffff", "#fff", "#000000", "#000"):
+                colour = "#555555" if colour.lower().startswith("#f") else "#222222"
+            return {"name": name, "short": u.get("short") or name[:3].upper(), "colour": colour}
     return {
         "name": name,
         "short": SHORT.get(name, name[:3].upper()),

@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .engine import PRED
+from . import comp as comp_mod
+from .engine import NO_STYLE, PRED
 from .form import BANDS, SeasonState, rest_bucket
 
 # Every number the rules use, in one place, so they are easy to tune.
@@ -42,6 +43,21 @@ THRESHOLDS = {
 }
 T = THRESHOLDS
 
+# Champions League: same rules, with the table-place numbers scaled to a 36-team league phase
+# (top 8 go straight through, 25th and below are out). Every other number is the Premier League one.
+UCL_THRESHOLDS = {
+    **THRESHOLDS,
+    "need_zone_top": 8,          # places 1-8: race for the automatic last-16 spots
+    "need_zone_bottom": 23,      # places 23-36: fight to stay in (25th and below are out)
+    "better_side_places": 9,     # 5 of 20 places, scaled to 36 teams
+    "damage_places": 14,         # 8 of 20 places, scaled to 36 teams
+}
+
+
+def thresholds() -> dict:
+    """The rule numbers for the competition this request is about."""
+    return THRESHOLDS if comp_mod.is_pl() else UCL_THRESHOLDS
+
 TIER_INFO = {
     "banker": ("BANKER", "Biggest stakes"),
     "rule": ("RULE", "Filed rule"),
@@ -52,8 +68,11 @@ TIER_INFO = {
 }
 
 RULES = [
-    {"id": "banker_under45", "tier": "banker", "title": "Under 4.5 in both-need-it games",
-     "desc": "Both sides need the points and neither has a strong attack. Leave Over 1.5 off these.",
+    # PROPOSAL (changes picks): downgraded from banker. Backtest 2020/21-2025/26: Under 4.5 landed 85.8% (548 bets)
+    # against 83.2% for every game, and at the usual short prices that loses about 2-3%. See tools/backtest.py.
+    {"id": "banker_under45", "tier": "rule", "title": "Under 4.5 in both-need-it games",
+     "desc": "Both sides need the points and neither has a strong attack. Leave Over 1.5 off these. "
+             "Backtest: only slightly better than an average game, so no longer a banker.",
      "your_record": "10/10",
      "test": "Both sides in places 1-6 or 16-20 (or within 3 points of them), and neither scores 15%+ more than average."},
     {"id": "banker_rule4", "tier": "banker", "title": "Rule 4: better side away at a genuinely poor home side",
@@ -63,7 +82,8 @@ RULES = [
     {"id": "rule_strong_home_compact", "tier": "rule", "title": "Strong home side v compact away defence",
      "desc": "Back goals, not the result.", "your_record": None,
      "test": "Home side takes 2+ points a game at home; away side concedes 15%+ less than average."},
-    {"id": "rule_chaotic_home", "tier": "rule", "title": "Chaotic home side",
+    # PROPOSAL (changes picks): moved to the watch list. Backtest: Over 2.5 lost 13% at Bet365 (308 bets), in both halves.
+    {"id": "rule_chaotic_home", "tier": "watch", "title": "Chaotic home side",
      "desc": "Back goals in their home games, even against strong teams.", "your_record": None,
      "test": "Their home games average 3.2+ goals and both teams score in 60%+ of them (4+ home games)."},
     {"id": "rule_safe_under", "tier": "rule", "title": "Safe under",
@@ -105,7 +125,9 @@ RULE_BY_ID = {r["id"]: r for r in RULES}
 # the bets each rule backs (market, selection), and any it says to leave off
 PICKS = {
     "banker_under45": ([("total_4.5", "under")], [("total_1.5", "over")]),
-    "banker_rule4": ([("double_chance", "draw_away"), ("total_3.5", "under")], []),
+    # PROPOSAL (changes picks): Under 3.5 dropped from Rule 4. Backtest: it landed 64% vs 67% for every game
+    # (estimated -8%), while the away-or-draw leg made +4.3% at Bet365 (223 bets, +4.7% / +3.9% in each half).
+    "banker_rule4": ([("double_chance", "draw_away")], []),
     "rule_strong_home_compact": ([("total_1.5", "over"), ("home_goals_0.5", "over")], [("1x2", "home")]),
     "rule_chaotic_home": ([("total_2.5", "over"), ("btts", "yes")], []),
     "watch_attack_v_leaky": ([("total_2.5", "over")], []),
@@ -118,15 +140,18 @@ PICKS = {
 def _need(st: SeasonState, t: str) -> str | None:
     """Why a side needs the points: 'title/Europe race' or 'relegation fight', else None."""
     pos, tb = st.pos(t), st.table()
-    if not pos or len(tb) < 18:
+    c = comp_mod.cfg()
+    if not pos or len(tb) < c["min_table"]:
         return None
+    if not comp_mod.is_pl() and st.played(t) >= c["games"]:
+        return None  # Champions League league phase finished: no table race left
     pts = tb[pos - 1]["pts"]
-    top_line = st.pts_at(T["need_zone_top"])
-    bottom_line = st.pts_at(T["need_zone_bottom"])
-    if pos <= T["need_zone_top"] or (top_line is not None and pts >= top_line - T["need_margin"]):
-        return "title/Europe race"
-    if pos >= T["need_zone_bottom"] or (bottom_line is not None and pts <= bottom_line + T["need_margin"]):
-        return "relegation fight"
+    top_line = st.pts_at(thresholds()["need_zone_top"])
+    bottom_line = st.pts_at(thresholds()["need_zone_bottom"])
+    if pos <= thresholds()["need_zone_top"] or (top_line is not None and pts >= top_line - thresholds()["need_margin"]):
+        return c["need_labels"][0]
+    if pos >= thresholds()["need_zone_bottom"] or (bottom_line is not None and pts <= bottom_line + thresholds()["need_margin"]):
+        return c["need_labels"][1]
     return None
 
 
@@ -144,7 +169,7 @@ def evaluate(st: SeasonState, home: str, away: str, ctx: dict | None = None) -> 
     """Rules that fire for this match. ctx (optional, live only): probs, best, patterns, styles."""
     ctx = ctx or {}
     out: list[dict] = []
-    if st.played(home) < T["min_games"] or st.played(away) < T["min_games"]:
+    if st.played(home) < thresholds()["min_games"] or st.played(away) < thresholds()["min_games"]:
         return out
 
     def fire(rid: str, text: str, **extra):
@@ -159,46 +184,46 @@ def evaluate(st: SeasonState, home: str, away: str, ctx: dict | None = None) -> 
 
     # banker 1
     nh, na = _need(st, home), _need(st, away)
-    if nh and na and ah < T["not_strong_attack"] and aa < T["not_strong_attack"]:
+    if nh and na and ah < thresholds()["not_strong_attack"] and aa < thresholds()["not_strong_attack"]:
         fire("banker_under45",
              f"Both need it ({home} {_ord(ph)}, {nh}; {away} {_ord(pa)}, {na}) and neither attack is strong "
              f"({hr['gfpg']} and {ar['gfpg']} goals a game). Leave Over 1.5 off.")
 
     # banker 2: rule 4
-    if (ph - pa >= T["better_side_places"] and (ar["ppg"] or 0) - (hr["ppg"] or 0) >= T["better_side_ppg"]
-            and hh["p"] >= T["poor_home_min"] and (hh["ppg"] or 0) <= T["poor_home_ppg"]
-            and hh["w"] / hh["p"] <= T["poor_home_win_rate"]):
+    if (ph - pa >= thresholds()["better_side_places"] and (ar["ppg"] or 0) - (hr["ppg"] or 0) >= thresholds()["better_side_ppg"]
+            and hh["p"] >= thresholds()["poor_home_min"] and (hh["ppg"] or 0) <= thresholds()["poor_home_ppg"]
+            and hh["w"] / hh["p"] <= thresholds()["poor_home_win_rate"]):
         fire("banker_rule4",
              f"{away} ({_ord(pa)}, {ar['ppg']} pts a game) visit {home} ({_ord(ph)}), who are genuinely poor at home: "
              f"{hh['w']}W {hh['d']}D {hh['l']}L, {hh['ppg']} pts a game, {hh['gf']}-{hh['ga']} goals.")
 
     # watch list: damage limitation and patchy home sides
-    if pa - ph >= T["damage_places"] and (hr["ppg"] or 0) - (ar["ppg"] or 0) >= T["damage_ppg"]:
+    if pa - ph >= thresholds()["damage_places"] and (hr["ppg"] or 0) - (ar["ppg"] or 0) >= thresholds()["damage_ppg"]:
         fire("watch_damage_limitation",
              f"{away} ({_ord(pa)}, {ar['ppg']} pts a game) visit {home} ({_ord(ph)}, {hr['ppg']}): expect them to sit deep.")
-    if (ph - pa >= T["better_side_places"] and (ar["ppg"] or 0) - (hr["ppg"] or 0) >= T["better_side_ppg"]
-            and hh["p"] >= T["poor_home_min"] and T["patchy_home_ppg_lo"] < (hh["ppg"] or 0) < T["patchy_home_ppg_hi"]
-            and hh["w"] / hh["p"] < T["patchy_home_win_hi"]):
+    if (ph - pa >= thresholds()["better_side_places"] and (ar["ppg"] or 0) - (hr["ppg"] or 0) >= thresholds()["better_side_ppg"]
+            and hh["p"] >= thresholds()["poor_home_min"] and thresholds()["patchy_home_ppg_lo"] < (hh["ppg"] or 0) < thresholds()["patchy_home_ppg_hi"]
+            and hh["w"] / hh["p"] < thresholds()["patchy_home_win_hi"]):
         fire("watch_patchy_home",
              f"{away} ({_ord(pa)}) visit {home} ({_ord(ph)}), who are patchy at home: {hh['w']}W {hh['d']}D {hh['l']}L, "
              f"{hh['ppg']} pts a game. Not a Rule 4 banker; tracked to see if it works anyway.")
 
     # filed rule 4: strong home v compact away defence
-    if hh["p"] >= 3 and (hh["ppg"] or 0) >= T["strong_home_ppg"] and da <= T["compact_defence"]:
+    if hh["p"] >= 3 and (hh["ppg"] or 0) >= thresholds()["strong_home_ppg"] and da <= thresholds()["compact_defence"]:
         fire("rule_strong_home_compact",
              f"{home} take {hh['ppg']} pts a game at home; {away} concede only {ar['gapg']} a game. "
              f"Back goals, skip the result.")
 
     # filed rule 5: chaotic home side
-    if hh["p"] >= T["poor_home_min"] and (hh["avg_total"] or 0) >= T["chaotic_home_total"] and (hh["btts"] or 0) >= T["chaotic_home_btts"]:
+    if hh["p"] >= thresholds()["poor_home_min"] and (hh["avg_total"] or 0) >= thresholds()["chaotic_home_total"] and (hh["btts"] or 0) >= thresholds()["chaotic_home_btts"]:
         fire("rule_chaotic_home",
              f"{home}'s home games average {hh['avg_total']} goals and both teams scored in {_pct(hh['btts'])} of them.")
 
     # watch list
-    if (ah >= T["strong_attack"] and da >= T["leaky_defence"]) or (aa >= T["strong_attack"] and dh >= T["leaky_defence"]):
-        a, d = (home, away) if ah >= T["strong_attack"] and da >= T["leaky_defence"] else (away, home)
+    if (ah >= thresholds()["strong_attack"] and da >= thresholds()["leaky_defence"]) or (aa >= thresholds()["strong_attack"] and dh >= thresholds()["leaky_defence"]):
+        a, d = (home, away) if ah >= thresholds()["strong_attack"] and da >= thresholds()["leaky_defence"] else (away, home)
         fire("watch_attack_v_leaky", f"{a} score {st.rec(a)['gfpg']} a game; {d} concede {st.rec(d)['gapg']} a game.")
-    if ah >= T["strong_attack"] and aa >= T["strong_attack"]:
+    if ah >= thresholds()["strong_attack"] and aa >= thresholds()["strong_attack"]:
         fire("watch_two_attacking", f"Both attack well: {hr['gfpg']} and {ar['gfpg']} goals a game.")
 
     # live-only checks need the model / odds / styles
@@ -206,7 +231,7 @@ def evaluate(st: SeasonState, home: str, away: str, ctx: dict | None = None) -> 
     if probs:
         p = probs["1x2"]
         top = sorted(p.values(), reverse=True)
-        if top[0] < T["coin_flip_top"] or top[0] - top[1] < T["coin_flip_gap"]:
+        if top[0] < thresholds()["coin_flip_top"] or top[0] - top[1] < thresholds()["coin_flip_gap"]:
             fire("coin_flip", f"Too close to call: {home} {_pct(p['home'])}, draw {_pct(p['draw'])}, {away} {_pct(p['away'])}. "
                               f"Keep the result off the wins slip.", avoid_markets=["1x2"])
 
@@ -221,13 +246,13 @@ def evaluate(st: SeasonState, home: str, away: str, ctx: dict | None = None) -> 
             by = "table"
         dog = "away" if fav == "home" else "home"
         nudge = {"home": pat.get("adj_home", 1.0), "away": pat.get("adj_away", 1.0)}
-        if nudge[dog] - nudge[fav] >= T["star_style_gap"]:
+        if nudge[dog] - nudge[fav] >= thresholds()["star_style_gap"]:
             dname, fname = (home, away) if dog == "home" else (away, home)
             fire("star", f"The {by} favour {fname}, but the style matchup leans {dname} "
                          f"({pat['home_style'] if dog == 'home' else pat['away_style']} sides do "
                          f"{round(100 * (nudge[dog] - 1)):+d}% better than expected in this matchup).",
                  side=dog)
-        if pat.get("home_style") and pat["home_style"] == pat.get("away_style") and "Unknown" not in pat["home_style"]:
+        if pat.get("home_style") and pat["home_style"] == pat.get("away_style") and pat["home_style"] not in NO_STYLE:
             same = next((x for x in pat.get("patterns", []) if x["id"] == "style_vs_style"), None)
             extra = (f" When these styles have met: {same['avg_goals']} goals a game, both scored {_pct(same['btts'])}."
                      if same and same.get("n") else "")
@@ -243,10 +268,10 @@ def evaluate(st: SeasonState, home: str, away: str, ctx: dict | None = None) -> 
 def motivation(st: SeasonState, home: str, away: str, probs: dict | None) -> str | None:
     bits = []
     nh, na = _need(st, home), _need(st, away)
-    left = 38 - max(st.played(home), st.played(away))
+    left = comp_mod.cfg()["games"] - max(st.played(home), st.played(away))
     for t, need in ((home, nh), (away, na)):
         r = st.rec(t, last=6)
-        if need == "relegation fight" and (left <= 10 or "W" not in r["results"]):
+        if need == comp_mod.cfg()["need_labels"][1] and (left <= comp_mod.cfg()["desperate_left"] or "W" not in r["results"]):
             bits.append(f"{t} look desperate ({_ord(st.pos(t))}, {r['results'] or 'no'} in their last {r['p']}): expect them to open up.")
     if probs:
         p = probs["1x2"]
@@ -297,7 +322,7 @@ def backtest(matches: list[dict]) -> dict:
         st = SeasonState(season)
         for m in ms:
             h, a = m["home"], m["away"]
-            if st.played(h) >= T["min_games"] and st.played(a) >= T["min_games"]:
+            if st.played(h) >= thresholds()["min_games"] and st.played(a) >= thresholds()["min_games"]:
                 for k in tracked:
                     mk, sel = k.split("|")
                     base[k][0] += PRED[mk][sel](m["hg"], m["ag"])

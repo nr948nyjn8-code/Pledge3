@@ -9,6 +9,7 @@ import { OddsSlider } from '@/components/OddsSlider';
 import { Button, Crest, ErrorView, Loading, RoundBtn, SectionTitle, Sub } from '@/components/ui';
 import { TIER_COLOUR } from '@/components/rules';
 import { api, RulesPage } from '@/lib/api';
+import { COMP_NAME, CompSwitch, useComp } from '@/lib/competition';
 import { legKey, useSlip } from '@/lib/slip';
 import { useApi } from '@/lib/useApi';
 import { C, odds } from '@/lib/theme';
@@ -35,6 +36,7 @@ const MARKETS = [
 
 export default function Home() {
   useOddsFormat();
+  const { comp } = useComp();
   useEffect(() => { syncDiary().catch(() => {}); }, []); // log this week's suggestions, settle finished ones
   const fx = useApi(() => api.fixtures(10));
   const status = useApi(() => api.status());
@@ -86,10 +88,11 @@ export default function Home() {
           {st_ && (
             <View style={[st.badge, st_.live_odds ? { borderColor: C.accentLine } : null]}>
               <View style={[st.dot, { backgroundColor: st_.live_odds ? C.green : C.amber }]} />
-              <Text style={st.badgeText}>{st_.live_odds ? 'Live odds' : 'Demo odds'}</Text>
+              <Text style={st.badgeText}>{comp === 'UCL' ? 'No odds' : st_.live_odds ? 'Live odds' : 'Demo odds'}</Text>
             </View>
           )}
         </View>
+        <CompSwitch />
         <Pressable style={st.howCard} onPress={() => router.push('/how')}>
           <Text style={st.howIcon}>?</Text>
           <View style={{ flex: 1 }}>
@@ -179,7 +182,7 @@ export default function Home() {
 
         {st_ && (
           <Sub style={{ textAlign: 'center', marginTop: 8 }}>
-            Model trained on {st_.matches.toLocaleString()} Premier League matches since {st_.seasons[0]}
+            Model trained on {st_.matches.toLocaleString()} {COMP_NAME[comp]} matches since {st_.seasons[0]}{comp === 'UCL' ? ' (team strength also uses domestic and European results)' : ''}
             {st_.last_result ? ` · results to ${st_.last_result}` : ''}
             {st_.live_odds && st_.odds_quota.remaining ? ` · ${st_.odds_quota.remaining} odds requests left` : ''}
           </Sub>

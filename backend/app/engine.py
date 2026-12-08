@@ -25,6 +25,8 @@ PHASES = [
     ("runin", "Run-in (Apr-May)", {4, 5, 6, 7}),
 ]
 TIERS = {"top": "Top 6", "mid": "Mid table", "bottom": "Bottom 6"}
+# style names that mean "no shot data to profile this side"
+NO_STYLE = {"Unknown (promoted)", "No style data"}
 
 STYLE_INFO = {
     "Dominant attacking": "Takes lots of shots and allows few. Controls games and camps in the opposition half.",
@@ -124,6 +126,9 @@ class TeamSeason:
 
 
 class Engine:
+    tiers = TIERS          # tier labels (the Champions League engine has its own)
+    TOP_POS, BOTTOM_POS = 6, 15  # table places that count as top / bottom tier
+
     def __init__(self, matches: list[dict], fixtures: list[dict], today: date | None = None):
         self.today = today or date.today()
         self.matches = matches
@@ -164,7 +169,7 @@ class Engine:
             table = self.table(season)
             for pos, t in enumerate(table, 1):
                 t.position = pos
-                t.tier = "top" if pos <= 6 else ("bottom" if pos >= 15 else "mid")
+                t.tier = "top" if pos <= self.TOP_POS else ("bottom" if pos >= self.BOTTOM_POS else "mid")
 
     def seasons(self) -> list[int]:
         return sorted({s for _, s in self.ts})
@@ -335,41 +340,44 @@ class Engine:
             "away_goals": round(sum(m["ag"] for m in ms) / n, 2),
         }
 
+    def _tagged(self) -> list[tuple]:
+        """Every past match with both sides' style and tier: the same for every fixture, so built once."""
+        if getattr(self, "_tagged_cache", None) is None:
+            def style_tier(m):
+                h = self.ts[(m["home"], m["season"])]
+                a = self.ts[(m["away"], m["season"])]
+                return h.style, h.tier, a.style, a.tier
+            self._tagged_cache = [(m, *style_tier(m)) for m in self.matches if m.get("has_stats")]
+        return self._tagged_cache
+
     def matchup_patterns(self, home: str, away: str, d: str) -> dict:
         hs, _, _ = self.current_style(home)
         as_, _, _ = self.current_style(away)
         ht, at = self.current_tier(home), self.current_tier(away)
-        hist = [m for m in self.matches if m.get("has_stats")]
-
-        def style_tier(m):
-            h = self.ts[(m["home"], m["season"])]
-            a = self.ts[(m["away"], m["season"])]
-            return h.style, h.tier, a.style, a.tier
-
-        tagged = [(m, *style_tier(m)) for m in hist]
+        tagged = self._tagged()
         b_home = [m for m, s1, _, _, t2 in tagged if s1 == hs and t2 == at]
         b_away = [m for m, _, t1, s2, _ in tagged if s2 == as_ and t1 == ht]
         b_both = [m for m, s1, _, s2, _ in tagged if s1 == hs and s2 == as_]
 
         out = {
             "home_style": hs, "away_style": as_,
-            "home_tier": TIERS[ht], "away_tier": TIERS[at],
+            "home_tier": self.tiers[ht], "away_tier": self.tiers[at],
             "league": {k: round(v, 3) for k, v in self.league_avg.items()},
             "patterns": [],
         }
-        if hs != "Unknown (promoted)":
+        if hs not in NO_STYLE:
             out["patterns"].append({
                 "id": "home_style_vs_away_tier",
-                "title": f"{hs} sides at home vs {TIERS[at].lower()} opposition",
+                "title": f"{hs} sides at home vs {self.tiers[at].lower()} opposition",
                 **self._bucket_stats(b_home),
             })
-        if as_ != "Unknown (promoted)":
+        if as_ not in NO_STYLE:
             out["patterns"].append({
                 "id": "away_style_vs_home_tier",
-                "title": f"{as_} sides away at {TIERS[ht].lower()} opposition",
+                "title": f"{as_} sides away at {self.tiers[ht].lower()} opposition",
                 **self._bucket_stats(b_away),
             })
-            if hs != "Unknown (promoted)":
+            if hs not in NO_STYLE:
                 out["patterns"].append({
                     "id": "style_vs_style",
                     "title": f"{hs} (home) vs {as_} (away)",
@@ -556,7 +564,7 @@ class Engine:
         if s is None:
             return []
         rows = []
-        for tier, label in TIERS.items():
+        for tier, label in self.tiers.items():
             ms = [m for m in self.matches if m["season"] == s and team in (m["home"], m["away"])
                   and self.ts[(m["away"] if m["home"] == team else m["home"], s)].tier == tier]
             if not ms:
@@ -591,7 +599,7 @@ class Engine:
             **team_meta(team),
             "style": style, "style_description": STYLE_INFO.get(style, ""), "traits": traits,
             "style_season": season_label(s) if s else None,
-            "tier": TIERS[self.current_tier(team)],
+            "tier": self.tiers[self.current_tier(team)],
             "rating": {"attack": round(self.att.get(team, 0.8), 3), "defence": round(self.dfn.get(team, 1.2), 3)},
             "current": ({"played": cur.played, "w": cur.w, "d": cur.d, "l": cur.l, "gf": cur.gf, "ga": cur.ga, "points": cur.pts}
                         if cur else None),
@@ -681,7 +689,7 @@ class Engine:
                     add(4, f"Both teams {'scored' if hb else 'did not both score'} in all of the last {len(h)} meetings with {opponent}")
 
             for r in self.style_record(team):
-                if r["played"] >= 4 and opponent and r["tier"] == TIERS[self.current_tier(opponent)]:
+                if r["played"] >= 4 and opponent and r["tier"] == self.tiers[self.current_tier(opponent)]:
                     rate = r["w"] / r["played"]
                     if rate >= 0.6 or rate <= 0.15:
                         add(3 + abs(rate - 0.4) * 5,

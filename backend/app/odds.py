@@ -9,11 +9,13 @@ from __future__ import annotations
 import hashlib
 import os
 import random
+import threading
 import time
 from datetime import datetime, timezone
 
 import httpx
 
+from . import net
 from .teams import canon
 
 API = "https://api.the-odds-api.com/v4"
@@ -37,14 +39,31 @@ quota: dict = {"remaining": None, "used": None, "last_call": None}
 # rejects one, we fall back to the smaller set.
 EXTRA_MARKETS = ["btts,double_chance,alternate_totals,team_totals", "btts,double_chance"]
 
+_lock = threading.Lock()
+# how long prices are kept before asking The Odds API again (each ask costs quota). Defaults are unchanged;
+# set ODDS_TTL / ODDS_EXTRA_TTL (seconds) on Render to make the free 500 credits a month last longer.
+EVENTS_TTL = int(os.environ.get("ODDS_TTL", "900"))
+EXTRA_TTL = int(os.environ.get("ODDS_EXTRA_TTL", "1800"))
+FAIL_TTL = 300  # after an error, wait 5 minutes before asking The Odds API again
+
 
 def _cached(key: str, ttl: float, fn):
     hit = _cache.get(key)
-    if hit and time.time() - hit[0] < ttl:
+    if hit and not isinstance(hit[1], Exception) and time.time() - hit[0] < ttl:
         return hit[1]
-    val = fn()
-    _cache[key] = (time.time(), val)
-    return val
+    if hit and isinstance(hit[1], Exception) and time.time() - hit[0] < FAIL_TTL:
+        raise hit[1]
+    with _lock:  # several screens asking at once pay for one API call, not one each
+        hit = _cache.get(key)
+        if hit and not isinstance(hit[1], Exception) and time.time() - hit[0] < ttl:
+            return hit[1]
+        try:
+            val = fn()
+        except Exception as e:  # a rejected key or used-up quota: don't ask again for every match on the page
+            _cache[key] = (time.time(), e)
+            raise
+        _cache[key] = (time.time(), val)
+        return val
 
 
 def api_key() -> str | None:
@@ -60,7 +79,7 @@ def _track(r: httpx.Response) -> None:
 
 def _live_events() -> list[dict]:
     def load():
-        r = httpx.get(f"{API}/sports/{SPORT}/odds", params={
+        r = net.get(f"{API}/sports/{SPORT}/odds", params={
             "apiKey": api_key(), "regions": "uk", "markets": "h2h,totals", "oddsFormat": "decimal",
         }, timeout=20)
         _track(r)
@@ -70,20 +89,20 @@ def _live_events() -> list[dict]:
             raise RuntimeError("The Odds API quota is used up for this month")
         r.raise_for_status()
         return r.json()
-    return _cached("events", 900, load)
+    return _cached("events", EVENTS_TTL, load)
 
 
 def _live_event_extra(event_id: str) -> list[dict]:
     def load():
         for markets in EXTRA_MARKETS:
-            r = httpx.get(f"{API}/sports/{SPORT}/events/{event_id}/odds", params={
+            r = net.get(f"{API}/sports/{SPORT}/events/{event_id}/odds", params={
                 "apiKey": api_key(), "regions": "uk", "markets": markets, "oddsFormat": "decimal",
             }, timeout=20)
             _track(r)
             if r.status_code == 200:
                 return r.json().get("bookmakers", [])
         return []
-    return _cached(f"extra:{event_id}", 1800, load)
+    return _cached(f"extra:{event_id}", EXTRA_TTL, load)
 
 
 def clear_cache() -> None:
@@ -159,7 +178,18 @@ def demo_odds(fixture_id: str, probs: dict) -> dict:
     return out
 
 
+NO_ODDS_NOTE = "No bookmaker prices for Champions League games: the free Odds API plan is kept for the Premier League."
+
+
+def no_odds() -> dict:
+    """Champions League on the free plan: no prices at all (not even demo ones), and no API call."""
+    return {"source": "none", "provider": "No odds (Champions League, free plan)", "books": [], "markets": {},
+            "best": {}, "note": NO_ODDS_NOTE}
+
+
 def get_odds(fixture: dict, probs: dict, extras: bool = False) -> dict:
+    if str(fixture.get("id", "")).startswith("UCL-"):
+        return no_odds()
     if api_key():
         live = live_odds(fixture["home"], fixture["away"], fixture["date"], extras)
         if live and "error" not in live and live["markets"]:

@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Card, Chip, H, Loading, Sub } from '@/components/ui';
 import { api, PlanPick, WeekPlan } from '@/lib/api';
+import { COMP_NAME, CompSwitch, useComp } from '@/lib/competition';
 import { useOddsFormat } from '@/lib/oddsFormat';
 import { DROPPABLE, droppedFamilies, PlanSettings, savePlan, usePlan } from '@/lib/plan';
 import { legKey, useSlip } from '@/lib/slip';
@@ -41,6 +42,7 @@ export default function PlanScreen() {
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 12, paddingBottom: 48 }}
       refreshControl={<RefreshControl refreshing={q.loading} onRefresh={q.reload} tintColor={C.accent} />}>
+      <CompSwitch />
       <Card style={{ gap: 6 }}>
         <H right={<Pressable onPress={() => setEditing(!editing)}><Text style={st.link}>{editing ? 'Done' : 'Edit my plan'}</Text></Pressable>}>
           This week's plan
@@ -105,11 +107,12 @@ export default function PlanScreen() {
 }
 
 function Basics({ plan }: { plan: PlanSettings }) {
+  const { comp } = useComp();
   const bits = [
     plan.when && `Analyse: ${plan.when}`,
     plan.freeBets && `Free bets: ${plan.freeBets}`,
     plan.numberOne.length ? `Number One: ${plan.numberOne.join(', ')}` : '',
-    'League: Premier League only',
+    `League: ${COMP_NAME[comp]}`,
   ].filter(Boolean);
   return <Text style={st.meta}>{bits.join(' · ')}</Text>;
 }

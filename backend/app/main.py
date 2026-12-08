@@ -7,10 +7,16 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
+import threading
+import time
+from contextlib import asynccontextmanager
 from datetime import date, timedelta
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from .pipeline import DATA as _DATA
@@ -31,13 +37,23 @@ def _load_env() -> None:
 _load_env()
 
 from . import agents, context as ctx_mod, live, news as news_mod, odds as odds_mod, rules as rules_mod  # noqa: E402
+from . import comp as comp_mod  # noqa: E402
 from .catalog import FAMILIES, GROUPS, label, option_label, relevant_sides, team_hits, valid  # noqa: E402
 from .engine import Engine, PRED, STYLE_INFO, TIERS  # noqa: E402
 from .explain import explain  # noqa: E402
 from .pipeline import CURRENT_SEASON, DATA, rebuild as rebuild_data, run as run_pipeline  # noqa: E402
 from .teams import team_meta  # noqa: E402
 
-app = FastAPI(title="PL Edge")
+
+@asynccontextmanager
+async def _lifespan(_app):
+    # Start loading the model and warming the feeds in the background as soon as the server boots,
+    # so the first screen doesn't have to wait for it (and the port opens straight away for Render).
+    threading.Thread(target=_startup_sync, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="PL Edge", lifespan=_lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
@@ -63,6 +79,38 @@ async def _password(request, call_next):
     return await call_next(request)
 
 
+class _CompetitionMiddleware:
+    """Switch the request to the Champions League when it says ?comp=UCL (or names a UCL- fixture).
+
+    Everything else, including every request the app made before, stays on the Premier League."""
+
+    def __init__(self, app_):
+        self.app = app_
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        c = "PL"
+        qs = scope.get("query_string", b"").decode("latin-1")
+        if "comp=" in qs:
+            from urllib.parse import parse_qs
+            c = comp_mod.normalise((parse_qs(qs).get("comp") or [""])[0])
+        if "/UCL-" in scope.get("path", ""):
+            c = "UCL"
+        token = comp_mod.set_current(c)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            comp_mod._cur.reset(token)
+
+
+app.add_middleware(_CompetitionMiddleware)
+
+# Compress responses over 1 KB: the bet-card feed drops from about 340 KB to about 31 KB, the web app's
+# JavaScript from 1.1 MB to under 300 KB. Phones and browsers unpack it automatically.
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=6)
+
+
 @app.get("/healthz")
 def healthz():
     return {"ok": True}
@@ -72,18 +120,57 @@ CORE_TTL = 1800  # rebuild a match's numbers after 30 minutes so fresh team news
 DETAIL_MARKETS = ["1x2", "double_chance", "btts", "total_1.5", "total_2.5", "total_3.5",
                   "home_goals_0.5", "home_goals_1.5", "away_goals_0.5", "away_goals_1.5", "clean_sheet", "win_to_nil"]
 
-_state: dict = {}
+class _CompState(dict):
+    """The loaded model and caches for the competition this request is about (one set per competition)."""
+
+    def _d(self) -> dict:
+        return _states.setdefault(comp_mod.current(), {})
+
+    def __getitem__(self, k):
+        return self._d()[k]
+
+    def __setitem__(self, k, v):
+        self._d()[k] = v
+
+    def __delitem__(self, k):
+        del self._d()[k]
+
+    def __contains__(self, k):
+        return k in self._d()
+
+    def get(self, k, default=None):
+        return self._d().get(k, default)
+
+    def pop(self, k, *default):
+        return self._d().pop(k, *default)
+
+    def setdefault(self, k, default=None):
+        return self._d().setdefault(k, default)
+
+
+_states: dict[str, dict] = {"PL": {}}
+_state = _CompState()
 SYN_PATH = DATA / "synopses.json"
+
+
+_load_lock = threading.Lock()
+_ucl_load_lock = threading.Lock()
+_core_locks: dict[str, threading.Lock] = {}
+_core_locks_guard = threading.Lock()
 
 
 # ---------------------------------------------------------------- state
 def engine() -> Engine:
     if "engine" not in _state:
-        load()
+        with (_load_lock if comp_mod.is_pl() else _ucl_load_lock):  # start-up thread and first request: build once
+            if "engine" not in _state:
+                load()
     return _state["engine"]
 
 
 def load() -> None:
+    if not comp_mod.is_pl():
+        return load_ucl()
     if not (DATA / "matches.json").exists():
         run_pipeline()
     matches = json.loads((DATA / "matches.json").read_text(encoding="utf-8"))
@@ -98,10 +185,21 @@ def load() -> None:
     _state["detail"] = {}
 
 
+def load_ucl() -> None:
+    """Champions League model from data/ucl (built from ESPN, committed to the repo so a fresh server has it)."""
+    from . import ucl
+    with comp_mod.use("PL"):
+        pl = engine()
+    today = date.fromisoformat(os.environ["TODAY"]) if os.environ.get("TODAY") else date.today()
+    with comp_mod.use("UCL"):
+        ucl.load_into(_state, today, pl)
+
+
 def backtest_cached(matches: list[dict]) -> dict:
     """Rule records and schedule/momentum effects; recomputed only when the results change."""
     path = DATA / "rules_backtest.json"
-    key = f"{len(matches)}:{matches[-1]['date'] if matches else ''}:{json.dumps(rules_mod.THRESHOLDS, sort_keys=True)}"
+    key = (f"{len(matches)}:{matches[-1]['date'] if matches else ''}:{json.dumps(rules_mod.THRESHOLDS, sort_keys=True)}"
+           f":{json.dumps(rules_mod.PICKS, sort_keys=True)}:{json.dumps({r['id']: r['tier'] for r in rules_mod.RULES})}")
     if path.exists():
         try:
             c = json.loads(path.read_text(encoding="utf-8"))
@@ -115,8 +213,9 @@ def backtest_cached(matches: list[dict]) -> dict:
 
 
 def fixture(fid: str) -> dict:
-    engine()
-    f = _state["fixtures"].get(fid)
+    with comp_mod.use(comp_mod.of_fixture(fid)):
+        engine()
+        f = _state["fixtures"].get(fid)
     if not f:
         raise HTTPException(404, "Fixture not found")
     return f
@@ -134,7 +233,13 @@ def match_core(fid: str, extras: bool = False) -> dict:
     extras=True also pulls the per-match live markets (BTTS, double chance, team
     goals), which cost Odds API quota, so it's only used for matches being viewed.
     """
-    import time
+    with _core_locks_guard:
+        lock = _core_locks.setdefault(fid, threading.Lock())
+    with lock, comp_mod.use(comp_mod.of_fixture(fid)):  # two screens, same match: build once, both reuse it
+        return _match_core(fid, extras)
+
+
+def _match_core(fid: str, extras: bool = False) -> dict:
     core = _state["detail"].get(fid)
     ttl = 300 if core and core["fixture"]["date"] <= engine().today.isoformat() else CORE_TTL  # matchday: line-ups
     if core and time.time() - core.get("t", 0) > ttl:
@@ -230,9 +335,43 @@ def fixture_meta(f: dict) -> dict:
     e = engine()
     return {
         "id": f["id"], "date": f["date"], "time": f["time"], "round": f["round"],
-        "home": {**team_meta(f["home"]), "style": e.current_style(f["home"])[0], "tier": TIERS[e.current_tier(f["home"])]},
-        "away": {**team_meta(f["away"]), "style": e.current_style(f["away"])[0], "tier": TIERS[e.current_tier(f["away"])]},
+        "home": {**team_meta(f["home"]), "style": e.current_style(f["home"])[0], "tier": e.tiers[e.current_tier(f["home"])]},
+        "away": {**team_meta(f["away"]), "style": e.current_style(f["away"])[0], "tier": e.tiers[e.current_tier(f["away"])]},
     }
+
+
+PRICE_EDGE = 1.0  # PROPOSAL: "value" = best price at least 1 point better than the bookmakers' own fair chance
+
+
+def _fair_by_book(sels: dict, names: tuple) -> dict:
+    """{book: {selection: fair chance}} for books quoting every selection, margin removed."""
+    books = set.intersection(*(set(sels.get(n, {})) for n in names)) if all(n in sels for n in names) else set()
+    out = {}
+    for b in books:
+        inv = {n: 1 / sels[n][b] for n in names if (sels[n][b] or 0) > 1}
+        if len(inv) == len(names):
+            tot = sum(inv.values())
+            out[b] = {n: v / tot for n, v in inv.items()}
+    return out
+
+
+DC_PARTS = {"home_draw": ("home", "draw"), "draw_away": ("draw", "away"), "home_away": ("home", "away")}
+
+
+def market_fair_prob(odds: dict, market: str, sel: str) -> float | None:
+    """The bookmakers' average chance for a selection with their margin taken out (live odds only)."""
+    if odds.get("source") != "live":
+        return None
+    mk = odds["markets"]
+    if market in ("1x2", "double_chance"):
+        fair = _fair_by_book(mk.get("1x2") or {}, ("home", "draw", "away"))
+        parts = DC_PARTS.get(sel, ()) if market == "double_chance" else (sel,)
+        vals = [sum(f[x] for x in parts) for f in fair.values()] if parts else []
+    else:
+        sels = mk.get(market) or {}
+        names = ("yes", "no") if market == "btts" else ("over", "under")
+        vals = [f[sel] for f in _fair_by_book(sels, names).values() if sel in f]
+    return sum(vals) / len(vals) if vals else None
 
 
 def selection_info(core: dict, market: str, sel: str) -> dict:
@@ -264,6 +403,14 @@ def selection_info(core: dict, market: str, sel: str) -> dict:
         implied = 1 / best["price"]
         out.update({"implied_prob": round(implied, 4), "edge_pct": round(100 * (p - implied), 1),
                     "value": 100 * (p - implied) >= VALUE_EDGE})
+        # PROPOSAL (changes the value flag): with real odds, judge value against the market, not the model.
+        # Backtest: the model-vs-price flag lost 8.5% (2023-26, 1,575 bets); "best price 1+ point over the fair
+        # Bet365 chance" made +16% on 48 bets (+53% on 66 in 2020-22). Small samples: track before trusting.
+        mp = market_fair_prob(core["odds"], market, sel)
+        if mp is not None:
+            out["market_prob"] = round(mp, 4)
+            out["price_edge_pts"] = round(100 * (mp - implied), 1)
+            out["value"] = out["price_edge_pts"] >= PRICE_EDGE
     out["confidence"] = confidence(core, market, sel, out)
     # an average that suits the market
     rh, ra = core["recent"]["home"], core["recent"]["away"]
@@ -291,6 +438,8 @@ def confidence(core: dict, market: str, sel: str, info: dict) -> dict:
         add("Model makes it likely", "for")
     elif p <= 0.35:
         add("Model makes it unlikely", "against")
+    if info.get("price_edge_pts") is not None and info["price_edge_pts"] >= PRICE_EDGE:
+        add("Best price beats the market's own fair price", "for")
     if core["odds"].get("source") == "live" and info.get("edge_pct") is not None:
         if info["edge_pct"] >= VALUE_EDGE:
             add("Better price than the model's", "for")
@@ -325,9 +474,21 @@ def confidence(core: dict, market: str, sel: str, info: dict) -> dict:
     return {"for": n_for, "against": n_against, "level": level, "factors": fs}
 
 
+def _ref_price(core: dict, info: dict) -> float | None:
+    """The price a pick is judged on: the best bookmaker price, or the model's fair price when the competition
+    has no odds at all (Champions League on the free plan)."""
+    if info.get("best"):
+        return info["best"]["price"]
+    if core["odds"].get("source") == "none":
+        return info.get("fair_odds")
+    return None
+
+
 # ---------------------------------------------------------------- status
 @app.get("/api/status")
 def status():
+    if not comp_mod.is_pl():
+        return ucl_status()
     e = engine()
     cur = [m for m in e.matches if m["season"] == CURRENT_SEASON]
     return {
@@ -350,17 +511,44 @@ def status():
     }
 
 
-_europe_busy = {"on": False}
+def ucl_status() -> dict:
+    e = engine()
+    cur = [m for m in e.matches if m["season"] == CURRENT_SEASON]
+    return {
+        "comp": "UCL", "today": e.today.isoformat(),
+        "seasons": [f"{s}/{(s + 1) % 100:02d}" for s in e.seasons()],
+        "matches": len(e.matches), "upcoming": len(_state["fixtures"]),
+        "last_result": cur[-1]["date"] if cur else None,
+        "live_odds": False, "odds_note": odds_mod.NO_ODDS_NOTE, "odds_quota": odds_mod.quota,
+        "ai": agents.enabled(), "ai_model": agents.MODEL if agents.enabled() else None, "player_bets": False,
+        "news": {"enabled": news_mod.enabled(), "adjust": news_mod.adjust_enabled(),
+                 "injuries": news_mod.health.get("fpl"), "injuries_error": news_mod.health.get("fpl_error"),
+                 "headlines_error": news_mod.health.get("headlines_error"), "ai_reader": agents.enabled()},
+        "live_scores": {"source": live.health.get("source"), "error": live.health.get("error"),
+                        "espn": live.espn_enabled(), "backup": bool(live.fd_key())},
+        "strength": {"built": e.strength.get("today"), "teams": len(e.strength.get("teams", {})),
+                     "games": e.strength.get("games")},
+    }
+
+
+@app.get("/api/competitions")
+def competitions():
+    return [{"id": c["id"], "name": c["name"], "short": c["short"], "odds": c["odds"]} for c in comp_mod.COMPS.values()]
+
+
+_europe_busy = {"on": False, "last": 0.0}
+EUROPE_RETRY = 1800  # when the feed fails or has no games, try again after 30 minutes, not on every Home visit
 
 
 def _maybe_refresh_europe() -> None:
     """Re-pull cup/European games in the background when the copy is over 2 hours old."""
-    import threading
-    import time
     p = live.OTHER_PATH
     if _europe_busy["on"] or (p.exists() and time.time() - p.stat().st_mtime < live.OTHER_MAX_AGE):
         return
+    if time.time() - _europe_busy["last"] < EUROPE_RETRY:
+        return
     _europe_busy["on"] = True
+    _europe_busy["last"] = time.time()
 
     def run():
         try:
@@ -395,6 +583,14 @@ def refresh_europe():
 
 @app.post("/api/refresh")
 def refresh():
+    if not comp_mod.is_pl():
+        from . import ucl
+        try:
+            ucl.refresh(engine().today, force=True)
+        except Exception as e:  # noqa: BLE001
+            print("Champions League refresh failed:", e)
+        load()
+        return status()
     run_pipeline()
     try:
         live.sync_other_comps(engine().today, force=True)
@@ -413,6 +609,11 @@ def _startup_sync() -> None:
     """Pull this season's results from the live feed (at most every 6 hours) and reload the model."""
     try:
         today = engine().today
+        try:  # build the next 10 days' matches now, so Home and Games open instantly
+            for f in upcoming(10):
+                match_core(f["id"])
+        except Exception as ex:  # noqa: BLE001
+            print("warm-up failed:", ex)
         try:
             n = live.sync_results(date(CURRENT_SEASON, 8, 1), today)
         except Exception as ex:  # noqa: BLE001
@@ -436,12 +637,23 @@ def _startup_sync() -> None:
             news_mod.warm_headlines(sorted(teams))
     except Exception as e:  # noqa: BLE001
         print("results sync failed:", e)
+    _startup_ucl()
 
 
-@app.on_event("startup")
-def _on_startup() -> None:
-    import threading
-    threading.Thread(target=_startup_sync, daemon=True).start()
+def _startup_ucl() -> None:
+    """After the Premier League is ready: load the Champions League, refresh it from ESPN when the copy is
+    over 6 hours old, and build the next 10 days' matches."""
+    from . import ucl
+    with comp_mod.use("UCL"):
+        try:
+            e = engine()
+            if ucl.refresh(e.today):
+                load()
+                print("Champions League data refreshed from ESPN")
+            for f in upcoming(10):
+                match_core(f["id"])
+        except Exception as ex:  # noqa: BLE001
+            print("Champions League start-up failed:", ex)
 
 
 @app.post("/api/odds/refresh")
@@ -467,7 +679,7 @@ def fixtures(days: int = 21):
             "odds_source": core["odds"]["source"],
             "summary": core["explain"]["summary"],
         })
-    return out
+    return JSONResponse(out)
 
 
 @app.get("/api/matches/{fid}")
@@ -481,7 +693,7 @@ def match(fid: str):
         markets.append({"key": mk, "name": sels[0]["market_name"], "selections": sels})
     keep = ("name", "short", "colour", "style", "style_description", "traits", "tier", "rating", "current", "style_record")
     home_p, away_p = e.team_profile(f["home"]), e.team_profile(f["away"])
-    return {
+    return JSONResponse({
         "fixture": fixture_meta(f),
         "home": {k: home_p[k] for k in keep}, "away": {k: away_p[k] for k in keep},
         "xg": core["xg"], "markets": markets, "correct_score": core["probs"]["correct_score"],
@@ -494,7 +706,7 @@ def match(fid: str):
         "rules": rules_view(core),
         "checks": checks_view(core),
         "news": news_view(core),
-    }
+    })
 
 
 def news_view(core: dict) -> dict:
@@ -628,7 +840,7 @@ def cards(fixtures: str = "", groups: str = "", min_prob: float = 0.0, sort: str
             # default: best edge among selections above the chance filter, else the likeliest
             # (prices under 1.30 are kept selectable but never shown first: they add almost nothing to a slip)
             eligible = [k for k, v in sels.items()
-                        if v["model_prob"] >= min_prob and v.get("best") and v["best"]["price"] >= 1.30]
+                        if v["model_prob"] >= min_prob and (_ref_price(core, v) or 0) >= 1.30]
             if min_prob and not eligible and not want_t:
                 continue
             pool = eligible or list(sels)
@@ -665,7 +877,8 @@ def cards(fixtures: str = "", groups: str = "", min_prob: float = 0.0, sort: str
                             -c["selections"][c["default"]]["model_prob"]),
     }.get(sort, lambda c: 0)
     out.sort(key=keyf)
-    return {"groups": GROUPS, "cards": out[:limit]}
+    # returned as ready-made JSON: FastAPI's generic converter took about 2/3 of this endpoint's time
+    return JSONResponse({"groups": GROUPS, "cards": out[:limit]})
 
 
 # ---------------------------------------------------------------- slips
@@ -771,8 +984,10 @@ def price_slip(slip: Slip) -> dict:
         "same_game": same_game,
         "live_prob": round(live_prob, 4) if any_live else None,
     }
-    return {"legs": legs, "combined": combined, "bookmakers": compare,
-            "odds_source": "live" if odds_mod.api_key() else "demo"}
+    src = "live" if odds_mod.api_key() else "demo"
+    if all(comp_mod.of_fixture(l["fixture_id"]) == "UCL" for l in legs):
+        src = "none"  # Champions League only: no bookmaker odds, every leg at the model's fair price
+    return {"legs": legs, "combined": combined, "bookmakers": compare, "odds_source": src}
 
 
 # ---------------------------------------------------------------- live games
@@ -792,6 +1007,11 @@ def live_games() -> tuple[list[dict], int]:
 
 
 def game_for_fixture(fid: str) -> dict | None:
+    with comp_mod.use(comp_mod.of_fixture(fid)):
+        return _game_for_fixture(fid)
+
+
+def _game_for_fixture(fid: str) -> dict | None:
     try:
         gs, _ = live_games()
     except Exception:  # noqa: BLE001
@@ -886,7 +1106,7 @@ def live_detail(fid: str):
 
 @app.post("/api/slip/price")
 def slip_price(slip: Slip):
-    return price_slip(slip)
+    return JSONResponse(price_slip(slip))
 
 
 @app.post("/api/slip/analyse")
@@ -906,7 +1126,7 @@ def slip_analyse(slip: Slip):
             "away": {"team": f["away"], "style": core["patterns"]["away_style"], "tier": core["patterns"]["away_tier"]},
             "patterns": core["patterns"]["patterns"], "league_baseline": core["patterns"]["league"],
             "season_phase": core["patterns"]["phase"],
-            "insights": e.insights(f["home"], f["away"], "H") + e.insights(f["away"], f["home"], "A"),
+            "insights": _leg_insights(l["fixture_id"], f),
             "team_news": news_brief(core),
             "rules_backing": [{"rule": r["title"], "tier": r["tier"], "text": r.get("text", "")} for r in core["rules"]],
             "news_vs_rules": [{"rule": rules_mod.RULE_BY_ID[rid]["title"], **n}
@@ -931,6 +1151,12 @@ def slip_analyse(slip: Slip):
         "data_note": f"Current-season results available up to {status()['last_result']}. Odds source: {priced['odds_source']}.",
     }
     return {**priced, "verdict": agents.analyse_slip(ctx)}
+
+
+def _leg_insights(fid: str, f: dict) -> list:
+    with comp_mod.use(comp_mod.of_fixture(fid)):
+        e = engine()
+        return e.insights(f["home"], f["away"], "H") + e.insights(f["away"], f["home"], "A")
 
 
 def news_brief(core: dict) -> dict:
@@ -997,7 +1223,7 @@ def weekly_plan(days: int = 7, drop: str = "", number_one: str = ""):
                 if (mk, sel) in seen or not ok(mk, sel):
                     continue
                 info = selection_info(core, mk, sel)
-                if info["confidence"]["level"] == "weak" or not info.get("best") or info["best"]["price"] < 1.2:
+                if info["confidence"]["level"] == "weak" or (_ref_price(core, info) or 0) < 1.2:
                     continue
                 cands.append((info["model_prob"], info["confidence"]["for"] - info["confidence"]["against"], mk, sel))
         safe = sorted((c for c in cands if c[0] >= 0.72), key=lambda c: (-c[1], -c[0]))[:1]
@@ -1009,7 +1235,7 @@ def weekly_plan(days: int = 7, drop: str = "", number_one: str = ""):
     for k in ("safe", "medium", "wins_only"):
         out[k].sort(key=lambda x: (not x["number_one"], -x["confidence"]["for"], -x["model_prob"]))
         out[k] = out[k][:6]
-    return out
+    return JSONResponse(out)
 
 
 # ---------------------------------------------------------------- results diary
@@ -1047,7 +1273,7 @@ def diary_suggestions(days: int = 7):
                 "confidence": info["confidence"],
                 "news": sorted({x["kind"] for x in core["news"].get("flags", [])}),
             })
-    return {"suggestions": out}
+    return JSONResponse({"suggestions": out})
 
 
 class SettleLeg(BaseModel):
@@ -1065,7 +1291,22 @@ class SettleReq(BaseModel):
 
 @app.post("/api/settle")
 def settle(req: SettleReq):
-    """Won / lost / pending for past picks, from the final scores."""
+    """Won / lost / pending for past picks, from the final scores (Champions League picks from UCL scores)."""
+    groups: dict[str, list[int]] = {}
+    for i, l in enumerate(req.legs):
+        groups.setdefault(comp_mod.of_fixture(l.fixture_id), []).append(i)
+    if set(groups) <= {comp_mod.current()}:
+        return _settle(req)
+    out: list = [None] * len(req.legs)
+    for c, idx in groups.items():
+        with comp_mod.use(c):
+            res = _settle(SettleReq(legs=[req.legs[i] for i in idx]))["results"]
+        for i, r in zip(idx, res):
+            out[i] = r
+    return {"results": out}
+
+
+def _settle(req: SettleReq):
     e = engine()
     scores = {(m["date"], m["home"], m["away"]): (m["hg"], m["ag"]) for m in e.matches if m["date"] >= "2026-01-01"}
     for r in live.load_results():
@@ -1073,7 +1314,8 @@ def settle(req: SettleReq):
             scores[(r["date"], r["home"], r["away"])] = (r["hg"], r["ag"])
     try:
         for g in live_games()[0]:
-            if g["state"] == "post" and g["score"]["home"] is not None and g.get("kickoff"):
+            if g["state"] == "post" and g["score"]["home"] is not None and g.get("kickoff") \
+                    and (comp_mod.is_pl() or (g.get("period") or 0) <= 2):  # UCL: 90-minute scores only
                 scores[(g["kickoff"][:10], g["home"], g["away"])] = (g["score"]["home"], g["score"]["away"])
     except Exception:  # noqa: BLE001
         pass
@@ -1123,6 +1365,9 @@ def slip_auto(req: AutoReq):
                 mk = fam["market"](line)
                 for opt in fam["options"]:
                     best = core["odds"]["best"].get(mk, {}).get(opt)
+                    if not best and core["odds"].get("source") == "none":  # no odds (UCL): the model's fair price
+                        pf = core["probs"][mk][opt]
+                        best = {"book": None, "price": round(1 / pf, 2)} if pf > 0.005 else None
                     # bankers are often short prices, so let them through when asked for
                     if not best or best["price"] < (1.01 if req.tiers else 1.15):
                         continue
@@ -1158,7 +1403,7 @@ def slip_auto(req: AutoReq):
         used[family(c[1])] = used.get(family(c[1]), 0) + 1
     chosen = [(f, c) for _, f, c in sorted(chosen, key=lambda x: -x[0])[:k]]
     slip = Slip(legs=[Leg(fixture_id=f["id"], market=c[1], selection=c[2], bookmaker=c[3]["book"]) for f, c in chosen])
-    return price_slip(slip)
+    return JSONResponse(price_slip(slip))
 
 
 # ---------------------------------------------------------------- rules
@@ -1178,8 +1423,8 @@ def rules_page(days: int = 10):
         out.append({**r, "label": rules_mod.TIER_INFO[r["tier"]][0],
                     "backtest": rec, "baseline": {k: bt.get("baseline", {}).get(k) for k in list(rec.get("picks", {})) + list(rec.get("avoid", {}))},
                     "upcoming": firing.get(r["id"], [])})
-    return {"rules": out, "seasons": bt.get("seasons"), "thresholds": rules_mod.THRESHOLDS,
-            "effects": {"momentum": bt.get("momentum"), "rest": bt.get("rest")}}
+    return JSONResponse({"rules": out, "seasons": bt.get("seasons"), "thresholds": rules_mod.thresholds(),
+                         "effects": {"momentum": bt.get("momentum"), "rest": bt.get("rest")}})
 
 
 # ---------------------------------------------------------------- teams
@@ -1190,7 +1435,7 @@ def teams():
     for t in e.teams_in(CURRENT_SEASON):
         style, traits, _ = e.current_style(t)
         cur = e.ts.get((t, CURRENT_SEASON))
-        out.append({**team_meta(t), "style": style, "traits": traits, "tier": TIERS[e.current_tier(t)],
+        out.append({**team_meta(t), "style": style, "traits": traits, "tier": e.tiers[e.current_tier(t)],
                     "rating": {"attack": round(e.att.get(t, 0.8), 2), "defence": round(e.dfn.get(t, 1.2), 2)},
                     "points": cur.pts if cur else 0, "played": cur.played if cur else 0,
                     "gd": (cur.gf - cur.ga) if cur else 0})
@@ -1217,14 +1462,15 @@ def team(name: str, refresh: bool = False):
     prof = e.team_profile(name)
     cache = _synopses()
     key = f"{name}|{e.today.isoformat()}|{agents.enabled()}"
-    if refresh or cache.get(name, {}).get("key") != key:
+    cname = name if comp_mod.is_pl() else f"UCL:{name}"  # a club's Champions League profile is a different one
+    if refresh or cache.get(cname, {}).get("key") != key:
         syn = agents.profile_team(prof)
-        if syn.get("source") == "claude" or name not in cache or refresh:
-            cache[name] = {"key": key, "synopsis": syn}
+        if syn.get("source") == "claude" or cname not in cache or refresh:
+            cache[cname] = {"key": key, "synopsis": syn}
             SYN_PATH.write_text(json.dumps(cache, indent=1), encoding="utf-8")
         else:
-            cache[name]["synopsis"] = syn
-    prof["synopsis"] = cache[name]["synopsis"]
+            cache[cname]["synopsis"] = syn
+    prof["synopsis"] = cache[cname]["synopsis"]
     return prof
 
 
@@ -1236,6 +1482,10 @@ from pathlib import Path as _Path  # noqa: E402
 from fastapi.responses import FileResponse  # noqa: E402
 
 WEB = _Path(os.environ.get("WEB_DIR", str(_Path(__file__).resolve().parent.parent / "web"))).resolve()
+# Expo puts a content fingerprint in every bundle/asset name (entry-<32 hex>.js), so a changed file always
+# gets a new name: the phone can keep these for a year and never download them again until the next deploy.
+_FINGERPRINT = re.compile(r"[.-][0-9a-f]{32}\.[a-z0-9]+$")
+_IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
 
 
 @app.get("/{path:path}", include_in_schema=False)
@@ -1244,5 +1494,5 @@ def web_app(path: str):
         raise HTTPException(404, "Not found")
     f = (WEB / path).resolve()
     if path and f.is_file() and f.is_relative_to(WEB):
-        return FileResponse(f)
+        return FileResponse(f, headers=_IMMUTABLE if _FINGERPRINT.search(f.name) else None)
     return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})

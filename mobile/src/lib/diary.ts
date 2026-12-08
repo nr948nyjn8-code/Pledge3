@@ -34,7 +34,9 @@ export async function syncDiary(): Promise<DiaryEntry[]> {
   const byKey = new Map(diary.map((e) => [e.key, e]));
   let live: Set<string> | null = null;
   try {
-    const { suggestions } = await api.suggestions(7);
+    // both competitions, so a Champions League pick isn't dropped while the app shows the Premier League
+    const [pl, ucl] = await Promise.all([api.suggestions(7, 'PL'), api.suggestions(7, 'UCL')]);
+    const suggestions = [...pl.suggestions, ...ucl.suggestions];
     live = new Set(suggestions.map((s) => s.key));
     for (const s of suggestions) {
       const old = byKey.get(s.key);

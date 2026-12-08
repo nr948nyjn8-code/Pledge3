@@ -1,6 +1,7 @@
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, View } from 'react-native';
+import { CompetitionProvider } from '@/lib/competition';
 import { OddsFormatProvider } from '@/lib/oddsFormat';
 import { SlipProvider } from '@/lib/slip';
 import { C } from '@/lib/theme';
@@ -10,6 +11,7 @@ const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: C.bg, c
 export default function RootLayout() {
   return (
     <ThemeProvider value={theme}>
+      <CompetitionProvider>
       <OddsFormatProvider>
       <SlipProvider>
         <StatusBar style="light" />
@@ -38,6 +40,7 @@ export default function RootLayout() {
         </View>
       </SlipProvider>
       </OddsFormatProvider>
+      </CompetitionProvider>
     </ThemeProvider>
   );
 }

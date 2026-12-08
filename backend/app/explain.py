@@ -156,6 +156,8 @@ def explain(e: Engine, f: dict, lam_h: float, lam_a: float, pat: dict, probs: di
     for t in (H, A):
         if e.current_style(t)[0].startswith("Unknown"):
             cautions.append(f"{t} were promoted with no Premier League history, so their numbers lean on a cautious prior.")
+    if hasattr(e, "comp_cautions"):
+        cautions += e.comp_cautions(H, A, f)
 
     p1 = probs["1x2"]
     fav = max(p1, key=p1.get)

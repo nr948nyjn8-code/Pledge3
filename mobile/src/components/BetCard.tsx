@@ -13,7 +13,8 @@ function splitKey(k: string) {
 }
 
 /** One market for one match: pick the side and line, see the numbers, add to slip. */
-export function BetCard({ card, showFixture = true }: { card: BetCardData; showFixture?: boolean }) {
+// memo: the list doesn't redraw every card when only a filter panel opens or closes
+export const BetCard = React.memo(function BetCard({ card, showFixture = true }: { card: BetCardData; showFixture?: boolean }) {
   useOddsFormat();
   const slip = useSlip();
   const d = splitKey(card.default);
@@ -43,7 +44,10 @@ export function BetCard({ card, showFixture = true }: { card: BetCardData; showF
         <Pressable onPress={() => slip.toggleFav(card.id)} hitSlop={8}>
           <Text style={[st.heart, fav && { color: C.red }]}>{fav ? '♥' : '♡'}</Text>
         </Pressable>
-        <Text style={st.price}>{odds(sel.best?.price ?? sel.fair_odds)}</Text>
+        <View style={{ alignItems: 'flex-end' }}>
+          <Text style={st.price}>{odds(sel.best?.price ?? sel.fair_odds)}</Text>
+          {!sel.best && <Text style={st.fairTag}>FAIR</Text>}
+        </View>
       </View>
 
       <View style={st.mid}>
@@ -134,9 +138,10 @@ export function BetCard({ card, showFixture = true }: { card: BetCardData; showF
       )}
     </View>
   );
-}
+});
 
 const st = StyleSheet.create({
+  fairTag: { color: C.sub, fontSize: 9, fontWeight: '800', letterSpacing: 0.5 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   card: { backgroundColor: C.card, borderRadius: 20, borderWidth: 1, borderColor: C.line, padding: 14, gap: 12 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 6 },

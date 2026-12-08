@@ -18,7 +18,8 @@ import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 
-import httpx
+from . import comp as comp_mod
+from . import net
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 UA = {"User-Agent": "Mozilla/5.0 (PL Edge betting helper)"}
@@ -107,18 +108,19 @@ def motivation(st, home: str, away: str, need_fn, heads: dict, derbies_rec: dict
                  if rec and rec.get("n") else "")
         out.append({"side": None, "kind": "motivation", "level": "medium",
                     "text": f"{d}: form counts for less, expect it tight and feisty.{extra}"})
-    left = 38 - max(st.played(home), st.played(away))
-    if left <= CT["dead_rubber_games"]:
+    c = comp_mod.cfg()
+    left = c["games"] - max(st.played(home), st.played(away))
+    if c.get("dead_left_min", -999) < left <= c.get("dead_left", CT["dead_rubber_games"]):
         tb = st.table()
         for t, side in ((home, "home"), (away, "away")):
             pos = st.pos(t)
             if not pos or need_fn(st, t):
                 continue
             pts = tb[pos - 1]["pts"]
-            top, bottom = st.pts_at(7), st.pts_at(18)
+            top, bottom = st.pts_at(c["dead_top"]), st.pts_at(c["dead_bottom"])
             if top is not None and bottom is not None and pts + 3 * left < top and pts - bottom > 3 * left * 0.6:
                 out.append({"side": side, "kind": "motivation", "level": "medium",
-                            "text": f"{t} have little left to play for ({pos}th, safe and out of the European race "
+                            "text": f"{t} have little left to play for ({pos}th, {c['dead_text']} "
                                     f"with {left} games left): possible dead rubber."})
     pressure = re.compile(r"\b(under pressure|sack race|faces? the sack|job on the line|future in doubt|"
                           r"under fire|pressure mounts|ultimatum)\b", re.I)
@@ -230,7 +232,7 @@ def weather(fixture: dict, fetch: bool = True) -> dict | None:
     key = f"wx:{fixture['home']}:{fixture['date']}"
 
     def load():
-        r = httpx.get("https://api.open-meteo.com/v1/forecast", headers=UA, timeout=10, params={
+        r = net.get("https://api.open-meteo.com/v1/forecast", headers=UA, timeout=10, params={
             "latitude": loc[0], "longitude": loc[1], "timezone": "Europe/London",
             "hourly": "temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m,weather_code",
             "start_date": fixture["date"], "end_date": fixture["date"]})
@@ -306,6 +308,9 @@ def _consensus(prices: dict) -> float | None:
     return sum(ps) / len(ps) if ps else None
 
 
+_moves_mem: dict | None = None
+
+
 def market_moves(fixture: dict, odds: dict) -> dict:
     """Compare live prices with the first prices we saw, and spot one bookmaker far out of line.
 
@@ -313,11 +318,14 @@ def market_moves(fixture: dict, odds: dict) -> dict:
     wipes when it restarts, so moves are tracked from the last restart."""
     if odds.get("source") != "live":
         return {"tracked": False, "moves": [], "outliers": []}
+    global _moves_mem
     with _lock:
-        try:
-            seen = json.loads(MOVES_PATH.read_text(encoding="utf-8")) if MOVES_PATH.exists() else {}
-        except ValueError:
-            seen = {}
+        if _moves_mem is None:  # read the file once, then keep it in memory
+            try:
+                _moves_mem = json.loads(MOVES_PATH.read_text(encoding="utf-8")) if MOVES_PATH.exists() else {}
+            except ValueError:
+                _moves_mem = {}
+        seen = dict(_moves_mem)
         now = datetime.utcnow().isoformat(timespec="minutes")
         moves, outliers, changed = [], [], False
         bks = odds.get("books") or []
@@ -349,4 +357,5 @@ def market_moves(fixture: dict, odds: dict) -> dict:
             seen = {k: v for k, v in seen.items() if k[:10] >= cutoff}
             MOVES_PATH.parent.mkdir(parents=True, exist_ok=True)
             MOVES_PATH.write_text(json.dumps(seen), encoding="utf-8")
+            _moves_mem = seen
     return {"tracked": True, "moves": moves, "outliers": outliers}

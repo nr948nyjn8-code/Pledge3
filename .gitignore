@@ -12,3 +12,12 @@ backend/data/news_ai.json
 backend/data/lineups_cache.json
 backend/data/raw/other_comps.json
 backend/data/odds_seen.json
+
+# before/after comparison output (tools/compare_outputs.py)
+backend/tools/baseline_outputs.json.gz
+# backtest odds download (tools/backtest.py)
+backend/data/raw/odds_E0.csv
+
+# Champions League runtime files (rebuilt on the server)
+backend/data/ucl/rules_backtest.json
+backend/data/ucl/raw/live_results.json

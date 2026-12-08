@@ -11,7 +11,15 @@ import math
 from collections import defaultdict
 from datetime import date
 
+from . import comp as comp_mod
+
 BANDS = [("top", "top six", 1, 6), ("mid", "mid table", 7, 14), ("bottom", "bottom six", 15, 20)]
+# Champions League league phase (36 teams): top 8 straight through, 9-24 play-offs, 25-36 out
+UCL_BANDS = [("top", "top eight", 1, 8), ("mid", "play-off places", 9, 24), ("bottom", "bottom twelve", 25, 36)]
+
+
+def bands() -> list:
+    return BANDS if comp_mod.is_pl() else UCL_BANDS
 
 
 def poisson(k: int, lam: float) -> float:
@@ -108,14 +116,14 @@ class SeasonState:
         return tb[pos - 1]["pts"] if 0 < pos <= len(tb) else None
 
     def band(self, t: str) -> tuple[str, str]:
-        p = self.pos(t) or 10
-        for key, label, lo, hi in BANDS:
+        p = self.pos(t) or (10 if comp_mod.is_pl() else 16)
+        for key, label, lo, hi in bands():
             if lo <= p <= hi:
                 return key, label
         return "mid", "mid table"
 
     def band_teams(self, key: str) -> set:
-        lo, hi = next((lo, hi) for k, _, lo, hi in BANDS if k == key)
+        lo, hi = next((lo, hi) for k, _, lo, hi in bands() if k == key)
         return {r["team"] for r in self.table() if lo <= r["pos"] <= hi}
 
     # ------------------------------------------------------------------ strength
@@ -171,7 +179,7 @@ class SeasonState:
 
 def rest_info(state: SeasonState, t: str, d: str, extra: list[dict] | None = None) -> dict:
     """Days since the last game (league plus any cup/European games we know of)."""
-    dates = [(g["date"], "Premier League") for g in state.games.get(t, []) if g["date"] < d]
+    dates = [(g["date"], comp_mod.cfg()["name"]) for g in state.games.get(t, []) if g["date"] < d]
     dates += [(x["date"], x["comp"]) for x in (extra or []) if x["date"] < d]
     upcoming = sorted((x["date"], x["comp"]) for x in (extra or []) if x["date"] > d)
     if not dates:

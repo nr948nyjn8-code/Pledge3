@@ -6,6 +6,7 @@ import { RuleChips } from '@/components/rules';
 import { Button, Card, H, HitBars, Pill, Sub } from '@/components/ui';
 import { api, PricedLeg, PricedSlip, Verdict } from '@/lib/api';
 import { SlipLeg, toLegIn, useSlip } from '@/lib/slip';
+import { useScreenFocused } from '@/lib/usePoll';
 import { C, edgeColour, kickoff, odds, pct, probColour, VERDICT_COLOUR } from '@/lib/theme';
 
 export default function Slips() {
@@ -25,15 +26,18 @@ export default function Slips() {
   const sig = useMemo(() => JSON.stringify(slip.legs.map(toLegIn)), [slip.legs]);
 
   // while a leg is in play, re-price every 30 seconds so the live status stays fresh
+  // (only while this tab is on show: tabs stay open in the background and kept polling the server)
+  const focused = useScreenFocused();
   const anyLive = !!priced?.legs.some((l) => l.live && (l.live.state === 'in' || l.live.state === 'ht'));
   useEffect(() => {
-    if (!anyLive || !slip.legs.length) return;
+    if (!anyLive || !slip.legs.length || !focused) return;
+    api.price(slip.legs.map(toLegIn), stakeN || undefined).then(setPriced).catch(() => {}); // catch up on return
     const t = setInterval(() => {
       api.price(slip.legs.map(toLegIn), stakeN || undefined).then(setPriced).catch(() => {});
     }, 30000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anyLive, sig, stakeN]);
+  }, [anyLive, sig, stakeN, focused]);
 
   // re-price whenever the slip changes
   useEffect(() => {
@@ -296,7 +300,7 @@ function Summary({ p }: { p: PricedSlip }) {
         </Sub>
       ))}
       <View style={{ flexDirection: 'row', marginTop: 10 }}>
-        <Pill text={p.odds_source === 'live' ? 'Live odds' : 'Demo odds'} colour={p.odds_source === 'live' ? C.green : C.amber} soft={p.odds_source === 'live' ? C.greenSoft : C.amberSoft} />
+        <Pill text={p.odds_source === 'live' ? 'Live odds' : p.odds_source === 'none' ? 'No odds: model fair prices' : 'Demo odds'} colour={p.odds_source === 'live' ? C.green : C.amber} soft={p.odds_source === 'live' ? C.greenSoft : C.amberSoft} />
       </View>
     </Card>
   );

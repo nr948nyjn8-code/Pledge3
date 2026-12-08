@@ -1,5 +1,6 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { currentComp } from './competition';
 
 // EXPO_PUBLIC_API_URL wins. Otherwise use the machine running the Expo dev server
 // on port 8000, so the app works on a phone on the same Wi-Fi without config.
@@ -18,10 +19,17 @@ function baseUrl(): string {
 
 export const API_URL = baseUrl();
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
+/** Add ?comp=UCL when the app is on the Champions League (Premier League requests are unchanged). */
+function c(path: string): string {
+  if (currentComp() === 'PL') return path;
+  return `${path}${path.includes('?') ? '&' : '?'}comp=${currentComp()}`;
+}
+
+async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(`${API_URL}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+    // only requests with a body need a content type (on GETs it forces an extra CORS "preflight" round trip)
+    headers: init?.body ? { 'Content-Type': 'application/json', ...(init?.headers || {}) } : init?.headers,
   });
   if (!r.ok) {
     let msg = `${r.status}`;
@@ -33,6 +41,33 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+// Shared memory of recent GET answers. Screens that ask for the same thing (Home and Games both load the
+// fixtures; the match page and its Bets tab) share one request, and coming back within a minute reuses the
+// answer instead of asking the server again. Live scores are never kept (they have their own timer), and
+// pull-to-refresh / Retry clears it (see useApi). The server caches its numbers for 30 minutes anyway.
+const TTL_MS = 60_000;
+const memo = new Map<string, { t: number; p: Promise<unknown> }>();
+
+export function clearApiCache() {
+  memo.clear();
+}
+
+function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  if (method !== 'GET') {
+    // anything that changes server state (refresh odds, rebuild data) makes kept answers stale
+    if (path.includes('/refresh')) memo.clear();
+    return send<T>(path, init);
+  }
+  if (path.startsWith('/api/live')) return send<T>(path, init);
+  const hit = memo.get(path);
+  if (hit && Date.now() - hit.t < TTL_MS) return hit.p as Promise<T>;
+  const p = send<T>(path, init);
+  memo.set(path, { t: Date.now(), p });
+  p.catch(() => memo.delete(path)); // never keep a failure
+  return p;
+}
+
 export type TeamMeta = { name: string; short: string; colour: string; style?: string; tier?: string };
 export type FixtureMeta = { id: string; date: string; time: string; round: string; home: TeamMeta; away: TeamMeta };
 
@@ -40,7 +75,7 @@ export type Fixture = FixtureMeta & {
   probs: { home: number; draw: number; away: number };
   xg: { home: number; away: number };
   best_odds: { home?: number; draw?: number; away?: number };
-  odds_source: 'live' | 'demo';
+  odds_source: 'live' | 'demo' | 'none';
   summary: string;
 };
 
@@ -267,7 +302,7 @@ export type PricedSlip = {
     live_prob: number | null;
   };
   bookmakers: { book: string; title: string; odds: number }[];
-  odds_source: 'live' | 'demo';
+  odds_source: 'live' | 'demo' | 'none';
   verdict?: Verdict;
 };
 
@@ -280,11 +315,12 @@ export type PlanPick = {
 export type WeekPlan = { bankers: PlanPick[]; stars: PlanPick[]; safe: PlanPick[]; medium: PlanPick[]; wins_only: PlanPick[] };
 
 export const api = {
-  status: () => req<Status>('/api/status'),
+  status: () => req<Status>(c('/api/status')),
   refreshOdds: () => req<Status>('/api/odds/refresh', { method: 'POST' }),
-  fixtures: (days = 21) => req<Fixture[]>(`/api/fixtures?days=${days}`),
+  fixtures: (days = 21) => req<Fixture[]>(c(`/api/fixtures?days=${days}`)),
   match: (id: string) => req<MatchDetail>(`/api/matches/${encodeURIComponent(id)}`),
-  suggestions: (days = 7) => req<{ suggestions: Suggestion[] }>(`/api/diary/suggestions?days=${days}`),
+  suggestions: (days = 7, comp?: 'PL' | 'UCL') =>
+    req<{ suggestions: Suggestion[] }>(`/api/diary/suggestions?days=${days}${comp && comp !== 'PL' ? `&comp=${comp}` : ''}`),
   settle: (legs: { fixture_id: string; date: string; home: string; away: string; market: string; selection: string }[]) =>
     req<{ results: { status: 'won' | 'lost' | 'pending'; score?: string }[] }>('/api/settle', { method: 'POST', body: JSON.stringify({ legs }) }),
   news: (id: string) => req<MatchNews>(`/api/matches/${encodeURIComponent(id)}/news`),
@@ -300,19 +336,19 @@ export const api = {
     if (q.rules) p.set('rules', 'true');
     if (q.drop?.length) p.set('drop', q.drop.join(','));
     if (q.tiers?.length) p.set('tiers', q.tiers.join(','));
-    return req<{ groups: string[]; cards: BetCardData[] }>(`/api/cards?${p}`);
+    return req<{ groups: string[]; cards: BetCardData[] }>(c(`/api/cards?${p}`));
   },
-  live: () => req<LiveList>('/api/live'),
+  live: () => req<LiveList>(c('/api/live')),
   liveMatch: (id: string) => req<LiveDetail>(`/api/live/${encodeURIComponent(id)}`),
-  teams: () => req<TeamRow[]>('/api/teams'),
-  team: (name: string) => req<TeamProfile>(`/api/teams/${encodeURIComponent(name)}`),
+  teams: () => req<TeamRow[]>(c('/api/teams')),
+  team: (name: string) => req<TeamProfile>(c(`/api/teams/${encodeURIComponent(name)}`)),
   price: (legs: LegIn[], stake?: number) =>
     req<PricedSlip>('/api/slip/price', { method: 'POST', body: JSON.stringify({ legs, stake }) }),
   analyse: (legs: LegIn[], stake?: number) =>
     req<PricedSlip>('/api/slip/analyse', { method: 'POST', body: JSON.stringify({ legs, stake }) }),
-  rules: () => req<RulesPage>('/api/rules'),
+  rules: () => req<RulesPage>(c('/api/rules')),
   plan: (q: { days?: number; drop?: string[]; number_one?: string[] } = {}) =>
-    req<WeekPlan>(`/api/plan?days=${q.days ?? 7}&drop=${encodeURIComponent((q.drop ?? []).join(','))}&number_one=${encodeURIComponent((q.number_one ?? []).join(','))}`),
+    req<WeekPlan>(c(`/api/plan?days=${q.days ?? 7}&drop=${encodeURIComponent((q.drop ?? []).join(','))}&number_one=${encodeURIComponent((q.number_one ?? []).join(','))}`)),
   auto: (body: { target_odds: number; legs: number; fixtures?: string[]; groups?: string[]; min_prob?: number; rules_only?: boolean; tiers?: string[]; drop_families?: string[] }) =>
-    req<PricedSlip>('/api/slip/auto', { method: 'POST', body: JSON.stringify(body) }),
+    req<PricedSlip>(c('/api/slip/auto'), { method: 'POST', body: JSON.stringify(body) }),
 };

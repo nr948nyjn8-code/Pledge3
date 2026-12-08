@@ -5,10 +5,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChanceShift, LiveTag, scorers } from '@/components/live';
 import { Card, Crest, ErrorView, Loading, Sub } from '@/components/ui';
 import { api, LiveGame } from '@/lib/api';
+import { COMP_NAME, CompSwitch, useComp } from '@/lib/competition';
 import { usePoll } from '@/lib/usePoll';
 import { C, kickoff, pct } from '@/lib/theme';
 
 export default function Live() {
+  const { comp } = useComp();
   const q = usePoll(() => api.live());
   if (q.loading && !q.data) return <Loading />;
   if (q.error && !q.data) return <ErrorView error={q.error} onRetry={q.reload} />;
@@ -28,6 +30,7 @@ export default function Live() {
             {on.length ? ` · every ${d.poll_seconds}s` : ''}
           </Text>
         </View>
+        <CompSwitch />
 
         {d.error && !d.games.length && (
           <Card style={{ borderColor: C.amber }}>
@@ -38,7 +41,7 @@ export default function Live() {
 
         {!d.games.length && !d.error && (
           <Card style={{ alignItems: 'center', paddingVertical: 24, gap: 6 }}>
-            <Text style={st.empty}>No Premier League games today</Text>
+            <Text style={st.empty}>No {COMP_NAME[comp]} games today</Text>
             {d.next && (
               <Sub style={{ textAlign: 'center' }}>
                 Next up: {d.next.home.name} v {d.next.away.name}, {kickoff(d.next.date, d.next.time)}

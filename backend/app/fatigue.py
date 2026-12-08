@@ -28,7 +28,7 @@ import unicodedata
 from datetime import date
 from pathlib import Path
 
-import httpx
+from . import net
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 CACHE_PATH = DATA / "lineups_cache.json"
@@ -65,13 +65,20 @@ def _minute(text: str | None) -> int | None:
     return int(m.group(1)) if m else None
 
 
+_mem: dict | None = None  # the line-ups cache file, read once and kept in memory
+
+
 def _load_cache() -> dict:
-    if CACHE_PATH.exists():
-        try:
-            return json.loads(CACHE_PATH.read_text(encoding="utf-8"))
-        except ValueError:
-            return {}
-    return {}
+    global _mem
+    if _mem is None:
+        data = {}
+        if CACHE_PATH.exists():
+            try:
+                data = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
+            except ValueError:
+                data = {}
+        _mem = data
+    return _mem
 
 
 def parse_summary(data: dict) -> dict:
@@ -124,7 +131,7 @@ def lineup(code: str, event_id: str, fetch: bool = True) -> dict | None:
     if not fetch or time.time() - _fail.get(key, 0) < 1800:
         return None
     try:
-        r = httpx.get(SUMMARY.format(code=code), params={"event": event_id}, headers=UA, timeout=12)
+        r = net.get(SUMMARY.format(code=code), params={"event": event_id}, headers=UA, timeout=12)
         r.raise_for_status()
         parsed = parse_summary(r.json())
     except Exception:  # noqa: BLE001
@@ -134,10 +141,12 @@ def lineup(code: str, event_id: str, fetch: bool = True) -> dict | None:
         _fail[key] = time.time()  # not played yet, or no line-ups published
         return None
     with _lock:
-        cache = _load_cache()
+        cache = dict(_load_cache())
         cache[key] = parsed
         CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
         CACHE_PATH.write_text(json.dumps(cache), encoding="utf-8")
+        global _mem
+        _mem = cache
     return parsed
 
 
@@ -238,7 +247,7 @@ def team_load(team: str, match_date: str, extra: list[dict] | None, squad: list[
 
 def warm(extra_by_team: dict[str, list[dict]], teams: set[str], today: date) -> int:
     """Fetch line-ups for the Premier League sides' recent cup/European games (at start-up)."""
-    n = 0
+    jobs = []
     seen = set()
     for t in teams:
         for x in extra_by_team.get(t, []):
@@ -246,5 +255,9 @@ def warm(extra_by_team: dict[str, list[dict]], teams: set[str], today: date) -> 
                 key = f"{x['code']}:{x['id']}"
                 if key not in seen:
                     seen.add(key)
-                    n += 1 if lineup(x["code"], x["id"]) else 0
-    return n
+                    jobs.append((x["code"], x["id"]))
+    if not jobs:
+        return 0
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=6) as ex:  # fetch the line-ups side by side, not one after another
+        return sum(1 for r in ex.map(lambda j: lineup(*j), jobs) if r)

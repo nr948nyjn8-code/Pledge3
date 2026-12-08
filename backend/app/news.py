@@ -41,7 +41,7 @@ from xml.etree import ElementTree
 
 import httpx
 
-from . import fatigue
+from . import fatigue, net
 from .teams import canon
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -118,17 +118,41 @@ def adjust_enabled() -> bool:
 health: dict = {"fpl": None, "fpl_error": None, "headlines_error": None}
 _cache: dict = {}
 _lock = threading.Lock()
+_key_locks: dict[str, threading.Lock] = {}
 
 
-def _cached(key: str, ttl: float, fn, fail_ttl: float = 600):
-    """Cache results for ttl seconds and failures for fail_ttl, so a blocked feed doesn't slow every page."""
+def _key_lock(key: str) -> threading.Lock:
+    with _lock:
+        return _key_locks.setdefault(key, threading.Lock())
+
+
+def _fresh(key: str, ttl: float, fail_ttl: float):
     now = time.time()
     with _lock:
         hit = _cache.get(key)
     if hit and now - hit[0] < (ttl if not isinstance(hit[1], Exception) else fail_ttl):
-        if isinstance(hit[1], Exception):
-            raise hit[1]
-        return hit[1]
+        return hit
+    return None
+
+
+def _cached(key: str, ttl: float, fn, fail_ttl: float = 600):
+    """Cache results for ttl seconds and failures for fail_ttl, so a blocked feed doesn't slow every page.
+
+    Only one request fetches a given feed at a time; others arriving meanwhile wait and reuse its result
+    (so opening the app doesn't download the 1.8 MB injury feed four times at once)."""
+    hit = _fresh(key, ttl, fail_ttl)
+    if hit is None:
+        with _key_lock(key):
+            hit = _fresh(key, ttl, fail_ttl)
+            if hit is None:
+                return _fetch(key, fn)
+    if isinstance(hit[1], Exception):
+        raise hit[1]
+    return hit[1]
+
+
+def _fetch(key: str, fn):
+    now = time.time()
     try:
         val = fn()
     except Exception as e:  # noqa: BLE001
@@ -146,7 +170,7 @@ def clear_cache() -> None:
 
 
 def _get(url: str, timeout: float = 8) -> httpx.Response:
-    r = httpx.get(url, headers=UA, timeout=timeout, follow_redirects=True)
+    r = net.get(url, headers=UA, timeout=timeout, follow_redirects=True)
     r.raise_for_status()
     return r
 
@@ -707,13 +731,22 @@ only say where the news supports it or argues against it (rule_checks; use the r
 Do not invent anything that is not in the brief."""
 
 
+_ai_mem: dict = {"mtime": None, "data": {}}
+
+
 def _ai_load() -> dict:
-    if AI_PATH.exists():
+    """The AI news cache file, re-read only when it changes (it was read from disk for every match)."""
+    try:
+        mtime = AI_PATH.stat().st_mtime_ns
+    except OSError:
+        return {}
+    if _ai_mem["mtime"] != mtime:
         try:
-            return json.loads(AI_PATH.read_text(encoding="utf-8"))
+            data = json.loads(AI_PATH.read_text(encoding="utf-8"))
         except ValueError:
-            return {}
-    return {}
+            data = {}
+        _ai_mem.update(mtime=mtime, data=data)
+    return dict(_ai_mem["data"])
 
 
 def ai_cached(fid: str) -> dict | None:
@@ -731,7 +764,9 @@ def ai_read(fixture: dict, mn: dict, rules_fired: list[dict], force: bool = Fals
         return hit
     if not agents.enabled():
         raise RuntimeError("Add ANTHROPIC_API_KEY to use the AI news reader.")
-    match = f"{fixture['home']} v {fixture['away']}, Premier League, {fixture['date']} {fixture.get('time', '')}".strip()
+    from . import comp as comp_mod
+    league = comp_mod.COMPS[comp_mod.of_fixture(fixture["id"])]["name"]
+    match = f"{fixture['home']} v {fixture['away']}, {league}, {fixture['date']} {fixture.get('time', '')}".strip()
     brief, sources = agents.web_brief(AI_SEARCH_SYSTEM, f"Match: {match}. Today is {date.today().isoformat()}.")
     payload = {
         "match": match, "home": fixture["home"], "away": fixture["away"], "brief": brief,

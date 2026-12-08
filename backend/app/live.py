@@ -15,12 +15,15 @@ import json
 import math
 import os
 import re
+import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 
+from . import comp as comp_mod
+from . import net
 from .engine import PRED
 from .teams import canon
 
@@ -28,6 +31,8 @@ DATA = Path(__file__).resolve().parent.parent / "data"
 RESULTS_PATH = DATA / "raw" / "live_results.json"
 
 ESPN = "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1"
+ESPN_ROOT = "https://site.api.espn.com/apis/site/v2/sports/soccer"
+UCL_RESULTS_PATH = DATA / "ucl" / "raw" / "live_results.json"
 FD = "https://api.football-data.org/v4"
 UA = {"User-Agent": "pl-edge/1.0"}
 
@@ -36,6 +41,8 @@ IDLE_TTL = 600         # seconds between refreshes when nothing is on
 RESULTS_MAX_AGE = 6 * 3600
 
 _cache: dict[str, tuple[float, object]] = {}
+_locks: dict[str, threading.Lock] = {}
+_locks_guard = threading.Lock()
 health: dict = {"source": None, "error": None, "updated": None}
 
 
@@ -51,9 +58,15 @@ def _cached(key: str, ttl: float, fn):
     hit = _cache.get(key)
     if hit and time.time() - hit[0] < ttl:
         return hit[1]
-    val = fn()
-    _cache[key] = (time.time(), val)
-    return val
+    with _locks_guard:
+        lock = _locks.setdefault(key, threading.Lock())
+    with lock:  # one fetch per feed at a time; requests arriving meanwhile reuse its result
+        hit = _cache.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        val = fn()
+        _cache[key] = (time.time(), val)
+        return val
 
 
 def clear_cache() -> None:
@@ -113,7 +126,8 @@ def _stats(items: list | None) -> dict:
 
 # ---------------------------------------------------------------- ESPN
 def _espn_get(path: str, **params) -> dict:
-    r = httpx.get(f"{ESPN}/{path}", params=params, headers=UA, timeout=15)
+    base = ESPN if comp_mod.is_pl() else f"{ESPN_ROOT}/{comp_mod.cfg()['espn']}"
+    r = net.get(f"{base}/{path}", params=params, headers=UA, timeout=15)
     r.raise_for_status()
     return r.json()
 
@@ -184,8 +198,35 @@ def _finish(g: dict) -> dict:
 
 def espn_scoreboard(d1: date, d2: date | None = None) -> list[dict]:
     dates = d1.strftime("%Y%m%d") + (f"-{d2.strftime('%Y%m%d')}" if d2 else "")
-    data = _espn_get("scoreboard", dates=dates, limit=500)
+    try:
+        data = _espn_get("scoreboard", dates=dates, limit=500)
+    except httpx.HTTPStatusError as ex:
+        # ESPN has started refusing date ranges (400): ask day by day (short spans) or month by month instead
+        if not d2 or ex.response.status_code != 400:
+            raise
+        return _espn_scoreboard_split(d1, d2)
     return [espn_game(ev) for ev in data.get("events", [])]
+
+
+def _espn_scoreboard_split(d1: date, d2: date) -> list[dict]:
+    if (d2 - d1).days <= 7:
+        keys = [(d1 + timedelta(days=i)).strftime("%Y%m%d") for i in range((d2 - d1).days + 1)]
+    else:
+        keys, y, m = [], d1.year, d1.month
+        while (y, m) <= (d2.year, d2.month):
+            keys.append(f"{y}{m:02d}")
+            y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    seen, out = set(), []
+    for k in keys:
+        for ev in _espn_get("scoreboard", dates=k, limit=500).get("events", []):
+            if ev.get("id") in seen:
+                continue
+            seen.add(ev.get("id"))
+            g = espn_game(ev)
+            ko = (g.get("kickoff") or "")[:10]
+            if not ko or d1.isoformat() <= ko <= (d2 + timedelta(days=1)).isoformat():
+                out.append(g)
+    return out
 
 
 def espn_summary(event_id: str) -> dict:
@@ -232,7 +273,7 @@ FD_STATE = {"IN_PLAY": "in", "PAUSED": "ht", "FINISHED": "post", "POSTPONED": "o
 
 
 def _fd_get(path: str, **params) -> dict:
-    r = httpx.get(f"{FD}/{path}", params=params, headers={"X-Auth-Token": fd_key() or "", **UA}, timeout=15)
+    r = net.get(f"{FD}/{path}", params=params, headers={"X-Auth-Token": fd_key() or "", **UA}, timeout=15)
     if r.status_code in (401, 403):
         raise RuntimeError("football-data.org rejected the key (check FOOTBALL_DATA_KEY in backend/.env)")
     if r.status_code == 429:
@@ -265,7 +306,7 @@ def fd_game(m: dict) -> dict:
 
 
 def fd_matches(d1: date, d2: date) -> list[dict]:
-    data = _fd_get("competitions/PL/matches", dateFrom=d1.isoformat(), dateTo=d2.isoformat())
+    data = _fd_get(f"competitions/{comp_mod.cfg()['fd']}/matches", dateFrom=d1.isoformat(), dateTo=d2.isoformat())
     return [fd_game(m) for m in data.get("matches", [])]
 
 
@@ -298,7 +339,7 @@ def is_on(g: dict) -> bool:
 
 def todays_games(today: date) -> tuple[list[dict], int]:
     """Today's games (cached) and how long the app should wait before asking again."""
-    key = f"day:{today.isoformat()}"
+    key = f"day:{today.isoformat()}" if comp_mod.is_pl() else f"{comp_mod.current()}:day:{today.isoformat()}"
     hit = _cache.get(key)
     ttl = LIVE_TTL if hit and any(is_on(g) for g in hit[1]) else _idle_ttl(hit[1] if hit else [])
     out = _cached(key, ttl, lambda: games(today - timedelta(days=0), today + timedelta(days=1)))
@@ -369,10 +410,15 @@ def result_row(g: dict) -> dict | None:
     return r
 
 
+def _results_path():
+    return RESULTS_PATH if comp_mod.is_pl() else UCL_RESULTS_PATH
+
+
 def load_results() -> list[dict]:
-    if RESULTS_PATH.exists():
+    path = _results_path()
+    if path.exists():
         try:
-            return json.loads(RESULTS_PATH.read_text(encoding="utf-8"))
+            return json.loads(path.read_text(encoding="utf-8"))
         except ValueError:
             return []
     return []
@@ -382,15 +428,17 @@ def save_results(rows: list[dict]) -> None:
     merged = {(r["home"], r["away"]): r for r in load_results()}
     for r in rows:
         merged[(r["home"], r["away"])] = r
-    RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    RESULTS_PATH.write_text(json.dumps(sorted(merged.values(), key=lambda r: r["date"])), encoding="utf-8")
+    path = _results_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(sorted(merged.values(), key=lambda r: r["date"])), encoding="utf-8")
 
 
 def add_finished(gs: list[dict]) -> bool:
     """Record games that just finished. True when something new was added."""
     known = {(r["home"], r["away"]) for r in load_results()}
     new = [result_row(g) for g in gs if g["state"] == "post" and (g["home"], g["away"]) not in known
-           and g["score"]["home"] is not None]
+           and g["score"]["home"] is not None
+           and (comp_mod.is_pl() or (g.get("period") or 0) <= 2)]  # Champions League: 90-minute scores only
     new = [r for r in new if r]
     if new:
         save_results(new)
@@ -540,7 +588,7 @@ OTHER_MAX_AGE = 2 * 3600  # European results matter for the weekend, so refresh 
 
 def _comp_events(code: str, d1: date, d2: date) -> list[dict]:
     url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{code}/scoreboard"
-    r = httpx.get(url, params={"dates": d1.strftime("%Y%m%d") + "-" + d2.strftime("%Y%m%d"), "limit": 500},
+    r = net.get(url, params={"dates": d1.strftime("%Y%m%d") + "-" + d2.strftime("%Y%m%d"), "limit": 500},
                   headers=UA, timeout=15)
     r.raise_for_status()
     evs = r.json().get("events", [])
@@ -550,7 +598,7 @@ def _comp_events(code: str, d1: date, d2: date) -> list[dict]:
     out = []
     d = max(d1, date.today() - timedelta(days=10))
     while d <= min(d2, date.today() + timedelta(days=7)):
-        r = httpx.get(url, params={"dates": d.strftime("%Y%m%d")}, headers=UA, timeout=15)
+        r = net.get(url, params={"dates": d.strftime("%Y%m%d")}, headers=UA, timeout=15)
         if r.status_code == 200:
             out += r.json().get("events", [])
         d += timedelta(days=1)
@@ -567,10 +615,23 @@ def sync_other_comps(today: date, force: bool = False) -> int | None:
     rows, errors, by_comp = [], [], {}
     d1, d2 = today - timedelta(days=21), today + timedelta(days=21)
     seen = set()
+
+    def fetch(code):
+        try:
+            return _comp_events(code, d1, d2)
+        except Exception as e:  # noqa: BLE001
+            return e
+    # the five competitions are fetched side by side, then read in the usual order (same result as before)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=len(OTHER_COMPS)) as ex:
+        fetched = dict(zip(OTHER_COMPS, ex.map(fetch, OTHER_COMPS)))
     for code, name in OTHER_COMPS.items():
         try:
             n = 0
-            for ev in _comp_events(code, d1, d2):
+            evs = fetched[code]
+            if isinstance(evs, Exception):
+                raise evs
+            for ev in evs:
                 g = espn_game(ev)
                 if g.get("kickoff") and g["source_id"] not in seen:
                     seen.add(g["source_id"])

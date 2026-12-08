@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Crest, ErrorView, Loading, Pill, ProbBar, Segmented, Sub } from '@/components/ui';
 import { api, Fixture, TeamRow } from '@/lib/api';
+import { CompSwitch } from '@/lib/competition';
 import { useApi } from '@/lib/useApi';
 import { C, kickoff, odds } from '@/lib/theme';
 
@@ -11,7 +12,8 @@ export default function Research() {
   const [view, setView] = useState<'matches' | 'teams'>('matches');
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <View style={{ paddingHorizontal: 12, paddingTop: 4 }}>
+      <View style={{ paddingHorizontal: 12, paddingTop: 4, gap: 8 }}>
+        <CompSwitch />
         <Segmented options={[{ key: 'matches', label: 'Match previews' }, { key: 'teams', label: 'Teams' }]} value={view} onChange={setView} />
       </View>
       {view === 'matches' ? <Matches /> : <Teams />}
@@ -45,14 +47,14 @@ function Preview({ f }: { f: Fixture }) {
       <Text style={st.when}>{kickoff(f.date, f.time)} · xG {f.xg.home.toFixed(1)}–{f.xg.away.toFixed(1)}</Text>
       <ProbBar {...f.probs} homeColour={f.home.colour} awayColour={f.away.colour} />
       <Text style={st.summary}>{f.summary}</Text>
-      <View style={st.oddsRow}>
+      {f.odds_source !== 'none' && <View style={st.oddsRow}>
         {(['home', 'draw', 'away'] as const).map((k) => (
           <View key={k} style={st.oddsBox}>
             <Text style={st.oddsLabel}>{k === 'home' ? f.home.short : k === 'draw' ? 'Draw' : f.away.short}</Text>
             <Text style={st.oddsVal}>{odds(f.best_odds[k])}</Text>
           </View>
         ))}
-      </View>
+      </View>}
     </Pressable>
   );
 }

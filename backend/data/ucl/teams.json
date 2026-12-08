@@ -1,0 +1,942 @@
+{
+"1. FC Heidenheim 1846": {
+"colour": "#DA0308",
+"espn_id": "6418",
+"short": "HDH"
+},
+"1. FC Union Berlin": {
+"colour": "#DA0308",
+"espn_id": "598",
+"short": "FCU"
+},
+"AC Milan": {
+"colour": "#e4002b",
+"espn_id": "103",
+"short": "MIL"
+},
+"AEK Athens": {
+"colour": "#ffff00",
+"espn_id": "887",
+"short": "AEK"
+},
+"AEK Larnaca": {
+"colour": "#FDE100",
+"espn_id": "4039",
+"short": "AEK"
+},
+"AGF": {
+"colour": "#000000",
+"espn_id": "7853",
+"short": "AGF"
+},
+"AS Monaco": {
+"colour": "#E91514",
+"espn_id": "174",
+"short": "MON"
+},
+"AS Roma": {
+"colour": "#990a2c",
+"espn_id": "104",
+"short": "ROMA"
+},
+"AZ Alkmaar": {
+"colour": "#ef2f24",
+"espn_id": "140",
+"short": "AZ"
+},
+"Aberdeen": {
+"colour": "#C8142F",
+"espn_id": "263",
+"short": "ABE"
+},
+"Ajax Amsterdam": {
+"colour": "#DF1B27",
+"espn_id": "139",
+"short": "AJA"
+},
+"Anderlecht": {
+"colour": "#695196",
+"espn_id": "441",
+"short": "AND"
+},
+"Antwerp": {
+"colour": "#C60000",
+"espn_id": "17544",
+"short": "ANT"
+},
+"Apoel Nicosia": {
+"colour": "#000099",
+"espn_id": "2497",
+"short": "APO"
+},
+"Ararat-Armenia": {
+"colour": "#000000",
+"espn_id": "20024",
+"short": "ARA"
+},
+"Aris Limassol": {
+"colour": "#2e6f40",
+"espn_id": "21530",
+"short": "ARIS"
+},
+"Arsenal": {
+"colour": "#e20520",
+"espn_id": "359",
+"short": "ARS"
+},
+"Aston Villa": {
+"colour": "#660e36",
+"espn_id": "362",
+"short": "AVL"
+},
+"Atalanta": {
+"colour": "#1157bf",
+"espn_id": "105",
+"short": "ATA"
+},
+"Athletic Club": {
+"colour": "#C8142F",
+"espn_id": "93",
+"short": "ATH"
+},
+"Atl\u00e9tico Madrid": {
+"colour": "#ca3624",
+"espn_id": "1068",
+"short": "ATM"
+},
+"BK H\u00e4cken": {
+"colour": "#000000",
+"espn_id": "7834",
+"short": "BKH"
+},
+"Ballkani": {
+"colour": "#000000",
+"espn_id": "21526",
+"short": "BAL"
+},
+"Barcelona": {
+"colour": "#990000",
+"espn_id": "83",
+"short": "BAR"
+},
+"Bayer Leverkusen": {
+"colour": "#DA0308",
+"espn_id": "131",
+"short": "B04"
+},
+"Bayern Munich": {
+"colour": "#dc052d",
+"espn_id": "132",
+"short": "MUN"
+},
+"Benfica": {
+"colour": "#ca281d",
+"espn_id": "1929",
+"short": "SLB"
+},
+"Besiktas": {
+"colour": "#ffffff",
+"espn_id": "1895",
+"short": "BES"
+},
+"Bodo/Glimt": {
+"colour": "#FCEE33",
+"espn_id": "2980",
+"short": "BODO"
+},
+"Bologna": {
+"colour": "#04043d",
+"espn_id": "107",
+"short": "BOL"
+},
+"Borac Banja Luka": {
+"colour": "#C60000",
+"espn_id": "20710",
+"short": "BBL"
+},
+"Borussia Dortmund": {
+"colour": "#ffee00",
+"espn_id": "124",
+"short": "DOR"
+},
+"Bournemouth": {
+"colour": "#f42727",
+"espn_id": "349",
+"short": "BOU"
+},
+"Braga": {
+"colour": "#de1f26",
+"espn_id": "2994",
+"short": "SCB"
+},
+"Breidablik": {
+"colour": "#000000",
+"espn_id": "8250",
+"short": "BRE"
+},
+"Brest": {
+"colour": "#ef2f24",
+"espn_id": "6997",
+"short": "BRE"
+},
+"Brighton": {
+"colour": "#0606fa",
+"espn_id": "331",
+"short": "BHA"
+},
+"CSKA Sofia": {
+"colour": "#C60000",
+"espn_id": "10834",
+"short": "CSKA"
+},
+"Celta Vigo": {
+"colour": "#6cace4",
+"espn_id": "85",
+"short": "CEL"
+},
+"Celtic": {
+"colour": "#009921",
+"espn_id": "256",
+"short": "CEL"
+},
+"Cercle Brugge KSV": {
+"colour": "#048a28",
+"espn_id": "3610",
+"short": "CBK"
+},
+"Chelsea": {
+"colour": "#144992",
+"espn_id": "363",
+"short": "CHE"
+},
+"Club Brugge": {
+"colour": "#0081ff",
+"espn_id": "570",
+"short": "BRU"
+},
+"Como": {
+"colour": "#4169E1",
+"espn_id": "2572",
+"short": "COMO"
+},
+"Crystal Palace": {
+"colour": "#0202fb",
+"espn_id": "384",
+"short": "CRY"
+},
+"Cukaricki Belgrade": {
+"colour": "#000000",
+"espn_id": "8287",
+"short": "FKC"
+},
+"Dinamo Minsk": {
+"colour": "#5f65bb",
+"espn_id": "2539",
+"short": "MNSK"
+},
+"Dinamo Zagreb": {
+"colour": "#0000bb",
+"espn_id": "597",
+"short": "DZG"
+},
+"Djurg\u00e5rden": {
+"colour": "#64a6e1",
+"espn_id": "2339",
+"short": "DJU"
+},
+"Drita Gjilan": {
+"colour": "#000000",
+"espn_id": "19243",
+"short": "DRI"
+},
+"Dynamo Kyiv": {
+"colour": "#ffffff",
+"espn_id": "440",
+"short": "KYIV"
+},
+"Egnatia": {
+"colour": "#000000",
+"espn_id": "21943",
+"short": "EGN"
+},
+"Eintracht Frankfurt": {
+"colour": "#ffffff",
+"espn_id": "125",
+"short": "SGE"
+},
+"F.C. K\u00f8benhavn": {
+"colour": "#ffffff",
+"espn_id": "909",
+"short": "KBH"
+},
+"FC Astana": {
+"colour": "#ffff00",
+"espn_id": "12124",
+"short": "AST"
+},
+"FC Basel": {
+"colour": "#C8142F",
+"espn_id": "989",
+"short": "FCB"
+},
+"FC Lugano": {
+"colour": "#000000",
+"espn_id": "7672",
+"short": "LUG"
+},
+"FC Midtjylland": {
+"colour": "#000000",
+"espn_id": "572",
+"short": "MID"
+},
+"FC Noah": {
+"colour": "#000000",
+"espn_id": "20712",
+"short": "NOA"
+},
+"FC Nordsj\u00e6lland": {
+"colour": "#CF010E",
+"espn_id": "3101",
+"short": "FCN"
+},
+"FC Porto": {
+"colour": "#0000dd",
+"espn_id": "437",
+"short": "FCP"
+},
+"FC Spartak Trnava": {
+"colour": "#000000",
+"espn_id": "3929",
+"short": "FCSP"
+},
+"FC Thun": {
+"colour": "#ff0900",
+"espn_id": "3024",
+"short": "THUN"
+},
+"FC Twente": {
+"colour": "#F31522",
+"espn_id": "152",
+"short": "TWE"
+},
+"FC Utrecht": {
+"colour": "#F31522",
+"espn_id": "153",
+"short": "UTR"
+},
+"FC Zorya Luhansk": {
+"colour": "#C60000",
+"espn_id": "17520",
+"short": "FCZA"
+},
+"FCSB": {
+"colour": "#0000dd",
+"espn_id": "484",
+"short": "FCSB"
+},
+"FK Qarabag": {
+"colour": "#000000",
+"espn_id": "10414",
+"short": "QAR"
+},
+"FK TSC": {
+"colour": "#000066",
+"espn_id": "20713",
+"short": "TSC"
+},
+"Fenerbahce": {
+"colour": "#ffff00",
+"espn_id": "436",
+"short": "FEN"
+},
+"Ferencvaros": {
+"colour": "#239B56",
+"espn_id": "622",
+"short": "FER"
+},
+"Feyenoord Rotterdam": {
+"colour": "#ef2f24",
+"espn_id": "142",
+"short": "FEY"
+},
+"Fiorentina": {
+"colour": "#4c1d84",
+"espn_id": "109",
+"short": "FIO"
+},
+"Galatasaray": {
+"colour": "#aa0031",
+"espn_id": "432",
+"short": "GAL"
+},
+"Getafe": {
+"colour": "#0000ff",
+"espn_id": "2922",
+"short": "GET"
+},
+"Girona": {
+"colour": "#C60000",
+"espn_id": "9812",
+"short": "GIR"
+},
+"Go Ahead Eagles": {
+"colour": "#F80017",
+"espn_id": "3706",
+"short": "GAE"
+},
+"HJK Helsinki": {
+"colour": "#0000ff",
+"espn_id": "502",
+"short": "HJKH"
+},
+"Hajduk Split": {
+"colour": "#000000",
+"espn_id": "489",
+"short": "HAJ"
+},
+"Hamrun Spartans": {
+"colour": "#C60000",
+"espn_id": "7858",
+"short": "HAM"
+},
+"Hapoel Be'er": {
+"colour": "#fd0000",
+"espn_id": "13083",
+"short": "HBE"
+},
+"Heart of Midlothian": {
+"colour": "#8E003B",
+"espn_id": "262",
+"short": "HOM"
+},
+"IF Elfsborg": {
+"colour": "#ffef32",
+"espn_id": "529",
+"short": "ELF"
+},
+"Iberia 1999": {
+"colour": "#000000",
+"espn_id": "20025",
+"short": "IBE"
+},
+"Inter D'Escaldes": {
+"colour": "#000000",
+"espn_id": "20703",
+"short": "IDE"
+},
+"Internazionale": {
+"colour": "#00239c",
+"espn_id": "110",
+"short": "INT"
+},
+"Istanbul Basaksehir": {
+"colour": "#ff6600",
+"espn_id": "7914",
+"short": "IBFK"
+},
+"Jablonec": {
+"colour": "#025719",
+"espn_id": "7922",
+"short": "JABL"
+},
+"Jagiellonia Bialystok": {
+"colour": "#FFED00",
+"espn_id": "11505",
+"short": "JAG"
+},
+"Juventus": {
+"colour": "#000000",
+"espn_id": "111",
+"short": "JUV"
+},
+"KAA Gent": {
+"colour": "#0000ff",
+"espn_id": "3611",
+"short": "GENT"
+},
+"KF Shk\u00ebndija": {
+"colour": "#E91514",
+"espn_id": "8151",
+"short": "SHK"
+},
+"KI Klaksvik": {
+"colour": "#000000",
+"espn_id": "2547",
+"short": "KLA"
+},
+"Kairat Almaty": {
+"colour": "#FCEE33",
+"espn_id": "2528",
+"short": "KAI"
+},
+"Kauno Zalgiris": {
+"colour": "#000000",
+"espn_id": "20028",
+"short": "ZAL"
+},
+"KuPS Kuopio": {
+"colour": "#000000",
+"espn_id": "8169",
+"short": "KUPS"
+},
+"LASK Linz": {
+"colour": "#ffffff",
+"espn_id": "4411",
+"short": "LAS"
+},
+"Larne": {
+"colour": "#C60000",
+"espn_id": "20039",
+"short": "LAR"
+},
+"Lausanne Sports": {
+"colour": "#000099",
+"espn_id": "11551",
+"short": "FCL"
+},
+"Lazio": {
+"colour": "#74bde7",
+"espn_id": "112",
+"short": "LAZ"
+},
+"Lech Poznan": {
+"colour": "#004B92",
+"espn_id": "2990",
+"short": "LECH"
+},
+"Legia Warsaw": {
+"colour": "#2b6a36",
+"espn_id": "555",
+"short": "LEGI"
+},
+"Lens": {
+"colour": "#E91514",
+"espn_id": "175",
+"short": "RCL"
+},
+"Levski Sofia": {
+"colour": "#6182cf",
+"espn_id": "490",
+"short": "LEV"
+},
+"Lille": {
+"colour": "#c2051b",
+"espn_id": "166",
+"short": "LILL"
+},
+"Lillestrom": {
+"colour": "#e8e337",
+"espn_id": "987",
+"short": "LSK"
+},
+"Lincoln Red Imps": {
+"colour": "#C60000",
+"espn_id": "17856",
+"short": "LRI"
+},
+"Liverpool": {
+"colour": "#d11317",
+"espn_id": "364",
+"short": "LIV"
+},
+"Ludogorets Razgrad": {
+"colour": "#008000",
+"espn_id": "13018",
+"short": "LUD"
+},
+"Lyon": {
+"colour": "#ffffff",
+"espn_id": "167",
+"short": "LYON"
+},
+"Maccabi Haifa": {
+"colour": "#34a66d",
+"espn_id": "611",
+"short": "HAI"
+},
+"Maccabi Tel-Aviv": {
+"colour": "#ffff00",
+"espn_id": "524",
+"short": "MTA"
+},
+"Mainz": {
+"colour": "#DA0308",
+"espn_id": "2950",
+"short": "M05"
+},
+"Malm\u00f6 FF": {
+"colour": "#5699eb",
+"espn_id": "2720",
+"short": "MAL"
+},
+"Man City": {
+"colour": "#99c5ea",
+"espn_id": "382",
+"short": "MNC"
+},
+"Man United": {
+"colour": "#da020e",
+"espn_id": "360",
+"short": "MAN"
+},
+"Marseille": {
+"colour": "#ffffff",
+"espn_id": "176",
+"short": "OLM"
+},
+"Mj\u00e4llby AIF": {
+"colour": "#231f20",
+"espn_id": "20301",
+"short": "MJA"
+},
+"Mlada Boleslav": {
+"colour": "#0000ff",
+"espn_id": "6758",
+"short": "MLAD"
+},
+"Molde": {
+"colour": "#000099",
+"espn_id": "2715",
+"short": "MOL"
+},
+"NEC Nijmegen": {
+"colour": "#ef2f24",
+"espn_id": "147",
+"short": "NEC"
+},
+"NK Celje": {
+"colour": "#000099",
+"espn_id": "3362",
+"short": "NKC"
+},
+"Napoli": {
+"colour": "#0677d2",
+"espn_id": "114",
+"short": "NAP"
+},
+"Newcastle": {
+"colour": "#000000",
+"espn_id": "361",
+"short": "NEW"
+},
+"Nice": {
+"colour": "#ef2f24",
+"espn_id": "2502",
+"short": "NICE"
+},
+"Nott'm Forest": {
+"colour": "#c8102e",
+"espn_id": "393",
+"short": "NFO"
+},
+"OFI Crete": {
+"colour": "#FFFFFF",
+"espn_id": "1010",
+"short": "OFI"
+},
+"Olimpija Ljubljana": {
+"colour": "#ffffff",
+"espn_id": "500",
+"short": "OLJ"
+},
+"Olympiacos": {
+"colour": "#d01729",
+"espn_id": "435",
+"short": "OLY"
+},
+"Omonia Nicosia": {
+"colour": "#025719",
+"espn_id": "617",
+"short": "OMON"
+},
+"PAOK": {
+"colour": "#000000",
+"espn_id": "605",
+"short": "PAOK"
+},
+"PSV Eindhoven": {
+"colour": "#ef2f24",
+"espn_id": "148",
+"short": "PSV"
+},
+"Pafos": {
+"colour": "#82c0fe",
+"espn_id": "22281",
+"short": "PAF"
+},
+"Panathinaikos": {
+"colour": "#2b6a36",
+"espn_id": "443",
+"short": "PAO"
+},
+"Paris Saint-Germain": {
+"colour": "#011F68",
+"espn_id": "160",
+"short": "PSG"
+},
+"Petrocub": {
+"colour": "#000000",
+"espn_id": "19250",
+"short": "PET"
+},
+"RB Leipzig": {
+"colour": "#ffffff",
+"espn_id": "11420",
+"short": "RBL"
+},
+"RB Salzburg": {
+"colour": "#d82c3a",
+"espn_id": "2790",
+"short": "SLZ"
+},
+"Racing Genk": {
+"colour": "#0000ff",
+"espn_id": "938",
+"short": "GENK"
+},
+"Rak\u00f3w Czestochowa": {
+"colour": "#EE2E24",
+"espn_id": "21005",
+"short": "RAK"
+},
+"Rangers": {
+"colour": "#0046ff",
+"espn_id": "257",
+"short": "RAN"
+},
+"Rapid Vienna": {
+"colour": "#2b6a36",
+"espn_id": "519",
+"short": "VIE"
+},
+"Rayo Vallecano": {
+"colour": "#ffffff",
+"espn_id": "101",
+"short": "RAY"
+},
+"Real Betis": {
+"colour": "#288A00",
+"espn_id": "244",
+"short": "BET"
+},
+"Real Madrid": {
+"colour": "#ffffff",
+"espn_id": "86",
+"short": "RMA"
+},
+"Real Sociedad": {
+"colour": "#3366CC",
+"espn_id": "89",
+"short": "RSO"
+},
+"Red Star Belgrade": {
+"colour": "#FF0000",
+"espn_id": "2290",
+"short": "RSB"
+},
+"Riga FC": {
+"colour": "#00aae4",
+"espn_id": "19246",
+"short": "RIG"
+},
+"Rigas Futbola Skola": {
+"colour": "#0000dd",
+"espn_id": "12030",
+"short": "RFS"
+},
+"Rijeka": {
+"colour": "#42BEFD",
+"espn_id": "2988",
+"short": "RIJE"
+},
+"SC Freiburg": {
+"colour": "#DA0308",
+"espn_id": "126",
+"short": "SCF"
+},
+"SK Brann": {
+"colour": "#FF0000",
+"espn_id": "620",
+"short": "SKBR"
+},
+"SK Sturm Graz": {
+"colour": "#ffffff",
+"espn_id": "3746",
+"short": "STG"
+},
+"Sabah FK": {
+"colour": "#000000",
+"espn_id": "21922",
+"short": "SAB"
+},
+"Samsunspor": {
+"colour": "#000000",
+"espn_id": "11429",
+"short": "SAM"
+},
+"Servette": {
+"colour": "#B8273B",
+"espn_id": "20032",
+"short": "SER"
+},
+"Sevilla": {
+"colour": "#ffffff",
+"espn_id": "243",
+"short": "SEV"
+},
+"Shakhtar Donetsk": {
+"colour": "#ff5900",
+"espn_id": "493",
+"short": "SHK"
+},
+"Shamrock Rovers": {
+"colour": "#288A00",
+"espn_id": "2564",
+"short": "SHR"
+},
+"Shelbourne": {
+"colour": "#000000",
+"espn_id": "20297",
+"short": "SHE"
+},
+"Sheriff Tiraspol": {
+"colour": "#1a1a1a",
+"espn_id": "614",
+"short": "SHE"
+},
+"Sigma Olomouc": {
+"colour": "#000000",
+"espn_id": "609",
+"short": "SIG"
+},
+"Sint-Truidense": {
+"colour": "#f8ea2c",
+"espn_id": "936",
+"short": "STVV"
+},
+"Slavia Prague": {
+"colour": "#dc1f26",
+"espn_id": "494",
+"short": "SLP"
+},
+"Slovan Bratislava": {
+"colour": "#81c0ff",
+"espn_id": "521",
+"short": "SLB"
+},
+"Sparta Prague": {
+"colour": "#791b29",
+"espn_id": "433",
+"short": "SPP"
+},
+"Sporting CP": {
+"colour": "#008127",
+"espn_id": "2250",
+"short": "SCP"
+},
+"St. Gallen": {
+"colour": "#007c27",
+"espn_id": "557",
+"short": "FCSG"
+},
+"Stade Rennais": {
+"colour": "#ef2f24",
+"espn_id": "169",
+"short": "REN"
+},
+"Strasbourg": {
+"colour": "#0000bf",
+"espn_id": "180",
+"short": "STR"
+},
+"Sunderland": {
+"colour": "#EB172B",
+"espn_id": "366",
+"short": "SUN"
+},
+"TSG Hoffenheim": {
+"colour": "#003399",
+"espn_id": "7911",
+"short": "TSG"
+},
+"The New Saints": {
+"colour": "#239B56",
+"espn_id": "576",
+"short": "TNS"
+},
+"Torreense": {
+"colour": "#950025",
+"espn_id": "21615",
+"short": "TOR"
+},
+"Tottenham": {
+"colour": "#ffffff",
+"espn_id": "367",
+"short": "TOT"
+},
+"Toulouse": {
+"colour": "#560080",
+"espn_id": "179",
+"short": "TOU"
+},
+"Trabzonspor": {
+"colour": "#5699eb",
+"espn_id": "997",
+"short": "TRAB"
+},
+"Union St.-Gilloise": {
+"colour": "#FCEE33",
+"espn_id": "5807",
+"short": "USG"
+},
+"Universitatea Craiova": {
+"colour": "#000000",
+"espn_id": "8089",
+"short": "CRA"
+},
+"VfB Stuttgart": {
+"colour": "#ffffff",
+"espn_id": "134",
+"short": "VFB"
+},
+"Viking FK": {
+"colour": "#000080",
+"espn_id": "510",
+"short": "VFK"
+},
+"Vikingur Reykjavik": {
+"colour": "#C60000",
+"espn_id": "8249",
+"short": "VIK"
+},
+"Viktoria Plzen": {
+"colour": "#0000dd",
+"espn_id": "11706",
+"short": "PLZ"
+},
+"Villarreal": {
+"colour": "#ffff00",
+"espn_id": "102",
+"short": "VIL"
+},
+"Vit\u00f3ria de Guimaraes": {
+"colour": "#ffffff",
+"espn_id": "5309",
+"short": "VSC"
+},
+"West Ham": {
+"colour": "#7c2c3b",
+"espn_id": "371",
+"short": "WHU"
+},
+"Young Boys": {
+"colour": "#ffdd00",
+"espn_id": "2722",
+"short": "YB"
+},
+"Zrinjski Mostar": {
+"colour": "#000000",
+"espn_id": "5239",
+"short": "ZRIN"
+}
+}
